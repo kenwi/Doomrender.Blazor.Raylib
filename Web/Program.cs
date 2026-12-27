@@ -15,7 +15,7 @@ builder.Services.AddRayforge<StudioGame>(options =>
     options.Title = "Doomrender";
     options.Width = 1280;
     options.Height = 720;
-    options.ScaleMode = CanvasScaleMode.Fit;
+    options.ScaleMode = CanvasScaleMode.Fill;
     options.AssetMode = AssetMode.Bundled;
 
     options.EnableAudio = false;
