@@ -78,7 +78,6 @@ body {
 #blazor-error-ui .dismiss {
     color: #ffd7dd;
     margin-left: 12px;
-    cursor: pointer;
 }
 
 #blazor-error-ui .dismiss {
