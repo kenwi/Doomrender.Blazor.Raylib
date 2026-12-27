@@ -6,25 +6,26 @@ namespace Doomrender;
 
 public sealed class StudioGame : GameBase
 {
-    private Editor editor = null!;
+    private readonly MapShelf shelf = new();
+    private Editor editor => shelf.Current;
     private readonly Preview preview = new();
 
     protected override void OnInitialize()
     {
-        editor = new Editor(Level.Parse(R.LoadFileText("assets/Maps/Courtyard.json")));
-        MapFiles.Failed = editor.Notify;
-        MapFiles.Received = text =>
-        {
-            var next = Level.Parse(text);
-            editor.Replace(next);
-            preview.ResetView();
-            editor.Notify("Map loaded");
-        };
+        shelf.Start();
+        MapFiles.Failed = message => editor.Notify(message);
+        MapFiles.Received = shelf.Import;
     }
 
     public override void Update(float deltaTime)
     {
         if (R.IsKeyPressed(KeyboardKey.F11)) Context.Runtime.ToggleFullscreen();
+        if (shelf.Visible)
+        {
+            shelf.Update();
+            if (editor.Split) preview.Sync(editor);
+            return;
+        }
         if (R.IsKeyPressed(KeyboardKey.L)) editor.ToggleLighting();
         if (preview.Active)
         {
@@ -32,15 +33,11 @@ public sealed class StudioGame : GameBase
             return;
         }
 
+        var previous = editor;
         editor.Update(deltaTime);
+        shelf.Commands();
         if (editor.Split) preview.UpdateSplit(editor,deltaTime);
-        else if (editor.Map.Sectors.Count == 0) preview.ResetView();
-        if (editor.SaveRequested)
-        {
-            editor.Notify(Context.IsBrowser ? "Download requested" : "Map saved");
-            MapFiles.Save(editor.Map.Json());
-        }
-        if (editor.LoadRequested) MapFiles.Load();
+        if (previous != editor || shelf.Visible) return;
         if (editor.Busy || R.IsKeyDown(KeyboardKey.LeftControl) || R.IsKeyDown(KeyboardKey.RightControl)) return;
         bool play = R.IsKeyPressed(KeyboardKey.R) || editor.PlayRequested;
         if (!play && !R.IsKeyPressed(KeyboardKey.P) && !editor.PreviewRequested) return;
@@ -60,6 +57,7 @@ public sealed class StudioGame : GameBase
         {
             editor.Draw(editor.Split ? preview.Camera : null);
             if (editor.Split) preview.DrawSplit(editor.PreviewBounds,editor.Lighting);
+            if (shelf.Visible) shelf.Draw();
         }
         R.EndDrawing();
     }

@@ -28,6 +28,10 @@ var files = await js.InvokeAsync<IJSInProcessObjectReference>("import", "./mapFi
 MapFiles.Configure(
     json => files.InvokeVoid("save", json),
     () => files.InvokeAsync<string?>("load"));
+MapLibrary.Configure(
+    () => files.Invoke<string[]>("names"),
+    name => files.Invoke<string?>("read", name) ?? throw new FileNotFoundException($"Map '{name}' not found."),
+    (name, json) => files.InvokeVoid("write", name, json));
 var preview = await js.InvokeAsync<IJSInProcessObjectReference>("import", "./preview.js");
 Preview.ModeChanged = active => preview.InvokeVoid("setPreview", active);
 await host.RunAsync();

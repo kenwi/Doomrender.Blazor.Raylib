@@ -24,14 +24,15 @@ async function test(browser) {
     };
     const download = async name => {
         const saved = page.waitForEvent("download", { timeout: 5000 });
-        await press("Control+s");
+        await press("Control+Shift+s");
         const file = path.join(out, name);
         await (await saved).saveAs(file);
         return JSON.parse(await fs.readFile(file, "utf8"));
     };
     const load = async file => {
+        await press("m");
         const picker = page.waitForEvent("filechooser", { timeout: 5000 });
-        await page.mouse.click(1010, 30, {delay:150});
+        await page.mouse.click(380,200,{delay:150});
         await (await picker).setFiles(file);
         await page.waitForTimeout(500);
     };
@@ -42,6 +43,29 @@ async function test(browser) {
         await page.waitForLoadState("networkidle");
         await canvas.focus();
         await page.waitForTimeout(1200);
+        await shot("meridian-map");
+        await press("r");
+        await shot("meridian");
+        await press("r");
+        const saveAs = async name => {
+            await page.mouse.click(1080,30,{delay:150});
+            await page.keyboard.type(name,{delay:120});
+            await press("Enter");
+        };
+        await saveAs("Meridian");
+        await press("m");
+        await page.mouse.click(570,337,{delay:150}); // Courtyard
+        await saveAs("Yard");
+        await press("m");
+        await shot("library");
+        await press("Escape");
+        const counts = await page.evaluate(() => ["Meridian","Yard"].map(n =>
+            JSON.parse(localStorage.getItem("doomrender:map:"+n))?.Sectors.length));
+        assert.deepEqual(counts,[295,6]);
+        await saveAs("Meridian");
+        assert.equal(await page.evaluate(() =>
+            JSON.parse(localStorage.getItem("doomrender:map:Meridian")).Sectors.length),295);
+        await press("Escape");
         const before = await shot("editor");
         await page.mouse.click(920,30,{delay:150});
         await press("d");
@@ -51,8 +75,8 @@ async function test(browser) {
         const drawn = await download("drawn.json");
         assert.equal(drawn.Sectors.length,1);
         assert.equal(drawn.Sectors[0].Loop.length,5);
-        await press("Control+z");
-        await press("Control+z");
+        await press("F2"); // showcase
+        await press("F2"); // courtyard
         await press("f");
         await page.mouse.click(752,30,{delay:150});
         const right = async () => {
@@ -125,6 +149,16 @@ async function test(browser) {
         const source = process.env.DOOMRENDER_MAP_PATH || path.join(out,"browser.json");
         await load(source);
         assert.deepEqual(await download("roundtrip.json"),JSON.parse(await fs.readFile(source,"utf8")));
+        await page.reload();
+        await page.waitForLoadState("networkidle");
+        await canvas.focus();
+        await page.waitForTimeout(1200);
+        await press("m");
+        await page.mouse.click(570,380,{delay:150}); // first saved map
+        assert.equal((await download("reopened.json")).Sectors.length,295);
+        await press("m");
+        await page.mouse.click(570,464,{delay:150}); // second saved map
+        assert.equal((await download("reopened.json")).Sectors.length,6);
         assert.deepEqual(errors,[]);
         console.log("PASS  Browser edit, live split, lighting, play, flight, capture, invalid import and JSON exchange");
     } catch (error) {

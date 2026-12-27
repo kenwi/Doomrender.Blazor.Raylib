@@ -49,7 +49,7 @@ public sealed partial class Editor
                 R.DrawLineEx(a - normal, b - normal, 2, Amber);
                 color = Ink;
             }
-            R.DrawLineEx(a, b, selected == hit || hover == hit ? 4 : 2,
+            R.DrawLineEx(a, b, selected == hit || hover == hit ? 4 : zoom < 9 ? 1 : 2,
                 selected == hit ? Amber : hover == hit ? Text : color);
         }
 
@@ -57,13 +57,16 @@ public sealed partial class Editor
         {
             var hit = new Hit(Kind.Vertex, i);
             var v = Screen(Map.Vertices[i]);
-            Corner(v, selected == hit ? Amber : Text, selected == hit || hover == hit ? 6 : 3);
+            if (zoom >= 7 || selected == hit || hover == hit)
+                Corner(v, selected == hit ? Amber : Text, selected == hit || hover == hit ? 6 : 3);
         }
         for (int i = 0; i < Map.Sprites.Count; i++)
         {
             var hit = new Hit(Kind.Sprite, i);
             var sprite = Map.Sprites[i];
-            Marker(Screen(sprite.Position), sprite.Image, selected == hit, hover == hit);
+            if (zoom < 10 && selected != hit && hover != hit)
+                R.DrawCircleV(Screen(sprite.Position),Math.Clamp(zoom*.5f,1,4),Amber);
+            else Marker(Screen(sprite.Position), sprite.Image, selected == hit, hover == hit);
         }
         if (camera is { } view && Map.Sectors.Count > 0)
         {
@@ -118,7 +121,14 @@ public sealed partial class Editor
         var hit = new Hit(Kind.Sector, id);
         var fill = selected == hit ? new Color(86, 64, 41, 255) :
             hover == hit ? new Color(50, 69, 83, 255) :
-            sector.Sky ? new Color(25, 52, 62, 255) : Raised;
+            sector.Sky ? new Color(25, 52, 62, 255) : sector.FloorMaterial switch
+            {
+                5 => new Color(36,73,44,255),
+                7 => new Color(117,48,26,255),
+                12 => new Color(47,78,110,255),
+                9 => new Color(84,66,31,255),
+                _ => Raised
+            };
         float largest = 0;
         Vector2 anchor = default;
         foreach (var (a, b, c) in fills[id])

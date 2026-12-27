@@ -8,6 +8,15 @@ using R = Raylib_cs.Raylib;
 public sealed class DesktopCheck : GameBase
 {
     private readonly StudioGame studio = new();
+    private SceneRenderer? showcase;
+    private static readonly (string Name, System.Numerics.Vector3 Eye, System.Numerics.Vector3 Target)[] Views =
+    [
+        ("forge", new(37,3.7f,0), new(44,.5f,-4)),
+        ("cathedral", new(44,1.6f,32), new(44,3,61)),
+        ("grotto", new(-44,1.6f,-32), new(-46,2,-52)),
+        ("breach", new(82,1,8), new(74,-1,21)),
+        ("lab", new(-12,1.6f,-44), new(-2,2,-48))
+    ];
     private int frame;
     private static readonly string Output = Path.GetFullPath("artifacts");
 
@@ -42,8 +51,8 @@ public sealed class DesktopCheck : GameBase
         // Raylib automation: key up/down 1/2, button up/down 5/6, position 7.
         switch (++frame)
         {
-            case 5: Input(2,(int)KeyboardKey.LeftControl); Input(2,(int)KeyboardKey.O); break;
-            case 6: Input(1,(int)KeyboardKey.O); Input(1,(int)KeyboardKey.LeftControl); break;
+            case 5: Input(2,(int)KeyboardKey.LeftControl); Input(2,(int)KeyboardKey.LeftShift); Input(2,(int)KeyboardKey.O); break;
+            case 6: Input(1,(int)KeyboardKey.O); Input(1,(int)KeyboardKey.LeftShift); Input(1,(int)KeyboardKey.LeftControl); break;
             case 9: Input(2,(int)KeyboardKey.B); break;
             case 10: Input(1,(int)KeyboardKey.B); break;
             case 12: Input(7,450,390); Input(6,0); break;
@@ -59,8 +68,8 @@ public sealed class DesktopCheck : GameBase
             case 77: Input(1,(int)KeyboardKey.Right); break;
             case 80: Input(2,(int)KeyboardKey.P); break;
             case 81: Input(1,(int)KeyboardKey.P); break;
-            case 83: Input(2,(int)KeyboardKey.LeftControl); Input(2,(int)KeyboardKey.S); break;
-            case 84: Input(1,(int)KeyboardKey.S); Input(1,(int)KeyboardKey.LeftControl); break;
+            case 83: Input(2,(int)KeyboardKey.LeftControl); Input(2,(int)KeyboardKey.LeftShift); Input(2,(int)KeyboardKey.S); break;
+            case 84: Input(1,(int)KeyboardKey.S); Input(1,(int)KeyboardKey.LeftShift); Input(1,(int)KeyboardKey.LeftControl); break;
             case 86: Input(2,(int)KeyboardKey.Tab); break;
             case 87: Input(1,(int)KeyboardKey.Tab); break;
             case 90: Input(2,(int)KeyboardKey.L); break;
@@ -70,13 +79,36 @@ public sealed class DesktopCheck : GameBase
             case 105: Input(1,(int)KeyboardKey.W); break;
             case 107: Input(2,(int)KeyboardKey.R); break;
             case 108: Input(1,(int)KeyboardKey.R); break;
-            case 110: Context.Runtime.RequestQuit(); break;
+            case 110:
+                showcase = new SceneRenderer();
+                showcase.Rebuild(Level.Parse(File.ReadAllText("assets/Maps/CinderMeridian.json")));
+                break;
         }
+        if (frame >= 109+Views.Length) Context.Runtime.RequestQuit();
+        if (frame >= 110) return;
         studio.Update(.1f);
     }
 
     public override void Draw()
     {
+        if (showcase != null)
+        {
+            var (name,eye,target) = Views[frame-110];
+            var texture = R.LoadRenderTexture(1280,720);
+            R.BeginDrawing();
+            R.BeginTextureMode(texture);
+            showcase.Draw(new Camera3D(eye,target,System.Numerics.Vector3.UnitY,72,CameraProjection.Perspective),true);
+            R.EndTextureMode();
+            R.DrawTexturePro(texture.Texture,new Rectangle(0,0,1280,-720),
+                new Rectangle(0,0,R.GetScreenWidth(),R.GetScreenHeight()),default,0,Color.White);
+            R.EndDrawing();
+            var view = R.LoadImageFromTexture(texture.Texture);
+            R.ImageFlipVertical(ref view);
+            R.ExportImage(view,Path.Combine(Output,$"{name}.png"));
+            R.UnloadImage(view);
+            R.UnloadRenderTexture(texture);
+            return;
+        }
         studio.Draw();
         if (frame is 14 or 19 or 65 or 78 or 89 or 93 or 106)
         {
@@ -86,5 +118,9 @@ public sealed class DesktopCheck : GameBase
         }
     }
 
-    public override void Dispose() => studio.Dispose();
+    public override void Dispose()
+    {
+        showcase?.Dispose();
+        studio.Dispose();
+    }
 }

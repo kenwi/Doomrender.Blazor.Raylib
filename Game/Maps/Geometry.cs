@@ -97,8 +97,9 @@ public static class Geometry
             Require(Bounded(s.Floor) && Bounded(s.Ceiling) && s.Floor < s.Ceiling,
                 "Ceiling must be above floor");
             Require(s.Light is >= 0 and <= 255, "Light must be between 0 and 255");
-            Require(s.WallMaterial is >= 0 and < 4 && s.FloorMaterial is >= 0 and < 4 &&
-                s.CeilingMaterial is >= 0 and < 4, "Unknown material");
+            Require((uint)s.WallMaterial < Palette.Materials.Length &&
+                (uint)s.FloorMaterial < Palette.Materials.Length &&
+                (uint)s.CeilingMaterial < Palette.Materials.Length, "Unknown material");
             foreach (int index in s.Loop)
             {
                 Require((uint)index < map.Vertices.Count, "Missing vertex");
@@ -162,7 +163,7 @@ public static class Geometry
         }
         foreach (var sprite in map.Sprites)
             Require(sprite != null && Valid(sprite.Position) && Bounded(sprite.Elevation) &&
-                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY) && sprite.Image is >= 0 and < 3,
+                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY) && (uint)sprite.Image < Palette.Images.Length,
                 "Invalid sprite");
     }
 }

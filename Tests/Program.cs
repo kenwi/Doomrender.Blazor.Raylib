@@ -79,5 +79,6 @@ snapshot.Sectors[0].Loop.Reverse();
 Check(sample.Sectors[0].Light == 192 && sample.Sectors[0].Loop[0] == 0, "Independent undo snapshot");
 Check(Level.Parse(snapshot.Json()).Sectors[0].Light == 64, "Sector brightness round trip");
 MovementChecks.Run();
+LibraryChecks.Run();
 
 if (args.Contains("--fullscreen")) DesktopCheck.Run();

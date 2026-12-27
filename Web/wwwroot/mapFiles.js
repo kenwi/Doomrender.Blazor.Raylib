@@ -3,6 +3,25 @@ document.addEventListener("keydown", event => {
         document.activeElement?.matches(".rayforge-canvas")) event.preventDefault();
 });
 
+const mapPrefix = "doomrender:map:";
+
+export function names() {
+    const result = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(mapPrefix)) result.push(key.slice(mapPrefix.length));
+    }
+    return result;
+}
+
+export function read(name) {
+    return localStorage.getItem(mapPrefix + name);
+}
+
+export function write(name, json) {
+    localStorage.setItem(mapPrefix + name, json);
+}
+
 export function save(json) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));

@@ -20,8 +20,14 @@ public sealed partial class Editor(Level level)
     private static bool Control => R.IsKeyDown(KeyboardKey.LeftControl) || R.IsKeyDown(KeyboardKey.RightControl);
     private Level? dragMap;
     private Vector2? lastTarget;
-    public bool SaveRequested { get; private set; }
-    public bool LoadRequested { get; private set; }
+    public bool ExportRequested { get; private set; }
+    public bool ImportRequested { get; private set; }
+    public bool NewRequested { get; private set; }
+    public bool LibraryRequested { get; private set; }
+    public bool SaveAsRequested { get; private set; }
+    public string DocumentName { get; set; } = "Untitled";
+    public int SavedRevision { get; set; }
+    public bool Modified => Revision != SavedRevision || draft.Count != 0;
 
     private enum Tool { Select, Draw, Sprite }
     private enum Kind { None, Sector, Edge, Vertex, Sprite }
@@ -54,18 +60,6 @@ public sealed partial class Editor(Level level)
     {
         this.message = message;
         expires = R.GetTime() + 5;
-    }
-
-    public void Replace(Level map)
-    {
-        Map = map;
-        Revision++;
-        undo.Clear();
-        redo.Clear();
-        ChangeTool(Tool.Select);
-        panning = false;
-        fit = true;
-        message = "";
     }
 
     private void ChangeTool(Tool next)
@@ -220,7 +214,8 @@ public sealed partial class Editor(Level level)
 
     public void Update(float dt)
     {
-        PreviewRequested = PlayRequested = SaveRequested = LoadRequested = false;
+        NewRequested = LibraryRequested = SaveAsRequested = false;
+        PreviewRequested = PlayRequested = ExportRequested = ImportRequested = false;
         previous = mouse;
         mouse = R.GetMousePosition();
         if (fit) Frame();
@@ -286,8 +281,16 @@ public sealed partial class Editor(Level level)
                 else History(undo, redo);
             }
             if (Key(KeyboardKey.Y)) History(redo, undo);
-            if (Key(KeyboardKey.S)) SaveRequested = true;
-            if (Key(KeyboardKey.O)) LoadRequested = true;
+            if (Key(KeyboardKey.S))
+            {
+                if (Shift) ExportRequested = true;
+                else SaveAsRequested = true;
+            }
+            if (Key(KeyboardKey.O))
+            {
+                if (Shift) ImportRequested = true;
+                else LibraryRequested = true;
+            }
             return;
         }
         if (Key(KeyboardKey.F)) Frame();

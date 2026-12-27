@@ -13,8 +13,8 @@ public sealed partial class Editor
     private static readonly Color Muted = new(150, 169, 184, 255);
     private static readonly Color Amber = new(255, 183, 78, 255);
     private static readonly Color Aqua = new(92, 220, 213, 255);
-    private static readonly string[] Materials = ["Brick", "Slate", "Steel", "Sand"];
-    private static readonly string[] Images = ["Barrel", "Beacon", "Pine"];
+    private static readonly string[] Materials = Palette.Materials;
+    private static readonly string[] Images = Palette.Images;
 
     private static void Label(string value, int x, int y, Color color, int size = 16) =>
         R.DrawText(value, x, y, size, color);
@@ -39,7 +39,9 @@ public sealed partial class Editor
             R.DrawRectangle(0, 0, Width, Header, Surface);
             R.DrawRectangle(0, Header - 1, Width, 1, Line);
             R.DrawRectangle(18, 16, 4, 28, Amber);
-            Label("DOOMRENDER", 32, 20, Text, 20);
+            Label("DOOMRENDER", 32, 11, Text, 18);
+            var title = DocumentName.Length > 15 ? DocumentName[..13] + ".." : DocumentName;
+            Label(title + (Modified ? " *" : ""),32,33,Amber,14);
             R.DrawRectangle(CanvasWidth, Header, Panel, Height - Header, Surface);
             R.DrawRectangle(CanvasWidth, Header, 1, Height - Header, Line);
         }
@@ -56,14 +58,9 @@ public sealed partial class Editor
         if (Button(646, 14, 60, "Redo", enabled: redo.Count > 0)) History(redo, undo);
         if (Button(718, 14, 76, "Split", Split)) ToggleSplit();
         if (Button(800, 14, 78, "L Light", Lighting)) ToggleLighting();
-        if (Button(Width - 390, 14, 72, "New") && Edit(() => Map = new Level()))
-        {
-            ChangeTool(Tool.Select);
-            Frame();
-            Notify("Blank map  /  Ctrl+Z to restore");
-        }
-        if (Button(Width - 312, 14, 72, "Open")) LoadRequested = true;
-        if (Button(Width - 234, 14, 72, "Save")) SaveRequested = true;
+        if (Button(Width - 390, 14, 72, "New")) NewRequested = true;
+        if (Button(Width - 312, 14, 72, "Maps")) LibraryRequested = true;
+        if (Button(Width - 234, 14, 72, "Save")) SaveAsRequested = true;
         if (Button(Width - 156, 14, 62, "P Fly")) PreviewRequested = true;
         if (Button(Width - 88, 14, 78, "R Play", true)) PlayRequested = true;
         if (!draw && mouse.Y < Header) return;
@@ -216,6 +213,6 @@ public sealed partial class Editor
         };
         Label(Split ? "Tab   Split      Arrows   Pan" : hint, 350, bottom + 11, Muted);
         Label(Split ? "Hover 3D   WASD / QE    Right drag   Look    Home   Reset" :
-            "Ctrl+S   Save     Ctrl+O   Open", Split ? CanvasWidth + Panel - 24 : x, bottom + 11, Text, 15);
+            "M   Maps     F2   Next map", Split ? CanvasWidth + Panel - 24 : x, bottom + 11, Text, 15);
     }
 }

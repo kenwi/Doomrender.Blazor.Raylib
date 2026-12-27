@@ -8,6 +8,6 @@
     <Compile Include="../Desktop/LocalMaps.cs" Link="LocalMaps.cs" />
     <PackageReference Include="Rayforge.Desktop" />
     <None Include="../Assets/Maps/Courtyard.json" Link="Courtyard.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../Assets/Maps/Courtyard.json" Link="assets/Maps/Courtyard.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Assets/Maps/*.json" Link="assets/Maps/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

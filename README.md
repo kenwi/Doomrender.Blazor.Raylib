@@ -21,7 +21,7 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
 
 ## Edit
 
-- **New** starts a blank map. Ctrl+Z restores the previous map.
+- **New** opens a blank map without closing your current work. F2 cycles between open maps.
 - **V** selects. Click a sector to change floor, ceiling, sky or surface materials.
   Drag a corner to reshape both sides of a shared boundary.
 - **D** starts a polygon. Click corners, then the first corner or Enter to close.
@@ -65,11 +65,37 @@ inside the first sector. The camera can fly through walls. Press P to return.
 
 ## Maps
 
-Both hosts start with `Assets/Maps/Courtyard.json`. Use **Save** and **Open** or
-Ctrl+S and Ctrl+O. The browser downloads and imports JSON. Desktop writes to
-`$XDG_DATA_HOME/Doomrender/map.json` (normally `~/.local/share/Doomrender/map.json`
-on Linux). Set `DOOMRENDER_MAP_PATH` to choose another file. Save replaces that
-file. Opening a valid map replaces the current map and clears history.
+Both hosts start in **Cinder Meridian**. Press **M** or Ctrl+O to open **Maps**.
+Click an open map to resume its editor, or a bundled or saved map to open a new
+copy. Open maps retain separate selections, zoom levels and undo histories.
+An asterisk marks edits. Close a changed map with **Close**, then **Discard**.
+Save before quitting or reloading: open documents exist only for this session.
+
+**Save** or Ctrl+S opens the naming dialog. Type a name and press Enter, or select
+an existing save and confirm replacement. Use 1-32 letters, digits, spaces, `_`
+or `-`. Bundled examples are read-only. Browser saves are local to the current
+browser profile and site (including the port). Desktop saves live in
+`~/.local/share/Doomrender/Maps` on a default Linux setup.
+
+Use **Import JSON** / **Export JSON** in Maps (Ctrl+Shift+O / Ctrl+Shift+S)
+to exchange files. The browser uses a file picker and downloads. Desktop uses
+`$XDG_DATA_HOME/Doomrender/map.json`, including for pre-library saves.
+`DOOMRENDER_MAP_PATH` overrides that exchange file; the library uses a sibling
+`Maps` folder. Export replaces the exchange file, not the named saves.
+
+### Exploring Cinder Meridian
+
+Press **R** at the crystal shrine. Facing the crystal, go straight through the
+golden passage to reach the forge and the basalt gorge beyond it. The gorge
+loops south toward the cathedral. Turn left at spawn instead for the research
+block. Its north stairs lead to the observatory and the path down to the
+filtration tanks. West of the lab is the ice grotto. Follow the cargo bays
+south toward the generators and the pine cloister. Lava and waste are visual
+surfaces, not damage zones.
+
+`Assets/Maps/CinderMeridian.json` is an ordinary editable map, not hardcoded
+runtime geometry. `python Tools/cinder_meridian.py` regenerates that bundled
+file from its source layout. The smaller **Courtyard** remains in Maps.
 
 `Game/Play` owns player movement and collision. `Game/Editing` owns drawing and
 edit history, `Game/Rendering` owns flight, lighting and GPU

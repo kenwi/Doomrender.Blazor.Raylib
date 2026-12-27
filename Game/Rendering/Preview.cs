@@ -18,10 +18,16 @@ public sealed class Preview : IDisposable
     private RenderTexture2D target;
     public Camera3D Camera => playing ? player.Camera : flight.Camera;
 
-    public void ResetView() => positioned = false;
+    private Editor? rendered;
 
-    private void Sync(Editor editor)
+    internal void Sync(Editor editor)
     {
+        if (rendered != editor)
+        {
+            rendered = editor;
+            revision = -1;
+            positioned = false;
+        }
         var map = editor.PreviewMap;
         if (revision != editor.Revision)
         {

@@ -10,8 +10,9 @@ internal sealed class SceneRenderer : IDisposable
     private readonly List<(Mesh Mesh, int Index, Color[] Lit)> batches = [];
     private readonly SectorLighting sectorLighting = new();
     private bool litColors;
-    private readonly Material[] materials = new Material[4];
-    private readonly Texture2D[] images = new Texture2D[3];
+    private static readonly float[] SpriteSizes = [1.35f,1.9f,4f,1.8f,2f,2.6f,2.2f,3.5f,1.9f,2.4f];
+    private readonly Material[] materials = new Material[Palette.Materials.Length];
+    private readonly Texture2D[] images = new Texture2D[SpriteSizes.Length];
     private (Sprite Sprite, Color Lit)[] sprites = [];
 
     public SceneRenderer()
@@ -31,12 +32,20 @@ internal sealed class SceneRenderer : IDisposable
     public void Rebuild(Level map)
     {
         Clear();
+        var bounds = map.Sectors.Select(room =>
+        {
+            var corners = room.Loop.Select(i => map.Vertices[i]).ToArray();
+            return (room, min: corners.Aggregate(Vector2.Min), max: corners.Aggregate(Vector2.Max));
+        }).ToArray();
         sprites = map.Sprites.Select(sprite =>
         {
-            var room = map.Sectors.FirstOrDefault(s => Geometry.Contains(map,s,sprite.Position));
+            var p = sprite.Position;
+            var room = bounds.FirstOrDefault(b => p.X >= b.min.X && p.X <= b.max.X &&
+                p.Y >= b.min.Y && p.Y <= b.max.Y && Geometry.Contains(map,b.room,p)).room;
             return (sprite with { }, SectorLighting.Tint(room?.Light ?? 192));
         }).ToArray();
-        List<Vertex>[] groups = [[],[],[],[]];
+        var groups = new List<Vertex>[materials.Length];
+        for (int i = 0; i < groups.Length; i++) groups[i] = [];
         var owners = map.Sectors.SelectMany(s => s.Edges.Select(e => (Edge:e, Room:s)))
             .ToLookup(pair => pair.Edge, pair => pair.Room);
         var windows = map.Windows.ToDictionary(w => w.Edge);
@@ -135,7 +144,7 @@ internal sealed class SceneRenderer : IDisposable
             Vector3.DistanceSquared(camera.Position,At(s.Sprite.Position,s.Sprite.Elevation))))
         {
             var texture = images[sprite.Image];
-            float size = sprite.Image switch { 0 => 1.35f, 1 => 1.9f, _ => 4f };
+            float size = SpriteSizes[sprite.Image];
             var anchor = At(sprite.Position,sprite.Elevation)
                 + right*sprite.OffsetX + camera.Up*sprite.OffsetY;
             R.DrawBillboardPro(camera,texture,new Rectangle(0,0,texture.Width,texture.Height),

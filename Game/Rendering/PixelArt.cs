@@ -3,7 +3,7 @@ using R = Raylib_cs.Raylib;
 
 namespace Doomrender;
 
-internal static class PixelArt
+internal static partial class PixelArt
 {
     private static Color Shade(int rgb, int light) => new(
         Math.Clamp((rgb >> 16)+light,0,255),
@@ -27,6 +27,7 @@ internal static class PixelArt
         return Paint((x,y) =>
         {
             var grain = random.Next(-11,12);
+            if (index >= 4) return IndustrialSurface(index,x,y,grain);
             if (index == 3)
                 return Shade(0xb49264,grain + (int)(6*Math.Sin((x+y*3)*Math.PI/16)));
             int row = index == 0 ? 8 : 32;
@@ -47,6 +48,7 @@ internal static class PixelArt
 
     public static Texture2D Sprite(int index) => Paint((x,y) =>
     {
+        if (index >= 3) return IndustrialProp(index,x,y);
         int dx = x-32, r = Math.Abs(dx);
         int noise = (x*47+y*7+x*y)%13;
         if (index == 2)
