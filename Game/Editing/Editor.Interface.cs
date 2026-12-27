@@ -15,6 +15,7 @@ public sealed partial class Editor
     private static readonly Color Aqua = new(92, 220, 213, 255);
     private static readonly string[] Materials = Palette.Materials;
     private static readonly string[] Images = Palette.Images;
+    private bool liftPanel;
 
     private static void Label(string value, int x, int y, Color color, int size = 16) =>
         R.DrawText(value, x, y, size, color);
@@ -109,6 +110,7 @@ public sealed partial class Editor
                 {
                     Kind.None => "Map overview",
                     Kind.Edge => $"Edge {selected.Edge.A} : {selected.Edge.B}",
+                    Kind.Sector when liftPanel => $"Lift / Sector {selected.Id:00}",
                     _ => $"{selected.Kind} {selected.Id:00}"
                 }
             };
@@ -136,6 +138,32 @@ public sealed partial class Editor
         {
             case Kind.Sector:
                 var s = Map.Sectors[selected.Id];
+                if (liftPanel)
+                {
+                    ActionRow("Back to sector", () => liftPanel = false);
+                    if (s.Lift is not { } lift)
+                    {
+                        ActionRow("Enable lift", () => Edit(() => s.Lift = new LiftSettings(-2)),true);
+                        Note("Space activates the floor.");
+                        break;
+                    }
+                    ActionRow(lift.Travel > 0 ? "Direction: UP" : "Direction: DOWN",
+                        () => Edit(() => s.Lift = lift with { Travel = -lift.Travel }),true);
+                    Step("Travel",$"{Math.Abs(lift.Travel):0.##}",d => Edit(() => s.Lift = lift with
+                    {
+                        Travel = Math.Sign(lift.Travel) * Math.Max(.25f,Math.Abs(lift.Travel) + d * .25f)
+                    }));
+                    Note($"Floor: {s.Floor:0.##}  to  {s.Floor+lift.Travel:0.##}",true);
+                    ActionRow(lift.ReturnDelay == null ? "Auto return: OFF" : "Auto return: ON",
+                        () => Edit(() => s.Lift = lift with { ReturnDelay = lift.ReturnDelay == null ? 3 : null }),
+                        lift.ReturnDelay != null);
+                    if (lift.ReturnDelay is float delay)
+                        Step("Wait (s)",$"{delay:0.##}",d => Edit(() =>
+                            s.Lift = lift with { ReturnDelay = Math.Max(0,delay + d * .5f) }));
+                    else Note("Space again to return.");
+                    ActionRow("Disable lift", () => Edit(() => s.Lift = null));
+                    break;
+                }
                 Number("Floor", s.Floor, v => s.Floor = v);
                 Number("Ceiling", s.Ceiling, v => s.Ceiling = v);
                 Step("Light", $"{s.Light}", d => Edit(() => s.Light = Math.Clamp(s.Light + d * 16, 0, 255)));
@@ -144,6 +172,8 @@ public sealed partial class Editor
                 Choice("Walls", Materials, s.WallMaterial, v => Edit(() => s.WallMaterial = v));
                 Choice("Floor", Materials, s.FloorMaterial, v => Edit(() => s.FloorMaterial = v));
                 Choice("Ceiling", Materials, s.CeilingMaterial, v => Edit(() => s.CeilingMaterial = v));
+                ActionRow(s.Lift == null ? "Lift settings" : $"Lift: {s.Lift.Travel:+0.##;-0.##} units",
+                    () => liftPanel = true, s.Lift != null);
                 ActionRow("Delete sector", DeleteSelection);
                 break;
             case Kind.Edge:
@@ -152,8 +182,10 @@ public sealed partial class Editor
                 var b = Map.Vertices[edge.B];
                 bool shared = Map.Owners(edge).Count() == 2;
                 Note($"{(shared ? "Shared" : "Exterior")}  /  {(a - b).Length():0.##} units");
-                ActionRow("Split at midpoint", () => SplitEdge(edge, (a + b) / 2));
-                Note("Hover + I to split anywhere.");
+                ActionRow(SnapInsertion ? "Split near midpoint" : "Split at midpoint", () => SplitEdge(edge, (a + b) / 2));
+                ActionRow(snapInsertions ? "Snap inserts: ON" : "Snap inserts: OFF",
+                    () => snapInsertions = !snapInsertions, snapInsertions);
+                Note("I   Insert    Shift+I   Free");
                 y += 12;
                 if (!shared) Note("Doors and windows need a join.");
                 else if (Map.DoorAt(edge) is { } door)

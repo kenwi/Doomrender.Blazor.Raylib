@@ -100,6 +100,12 @@ public static class Geometry
                 throw new InvalidDataException("Use at least three distinct corners");
             Require(Bounded(s.Floor) && Bounded(s.Ceiling) && s.Floor < s.Ceiling,
                 "Ceiling must be above floor");
+            if (s.Lift is { } lift)
+            {
+                Require(lift.Travel != 0 && Bounded(s.Floor + lift.Travel), "Invalid lift travel");
+                Require(s.Ceiling - HighestFloor(s) >= 1.8f, "Raise the ceiling for lift clearance");
+                Require(lift.ReturnDelay is null or >= 0 and <= 3600, "Invalid lift return delay");
+            }
             Require(s.Light is >= 0 and <= 255, "Light must be between 0 and 255");
             Require((uint)s.WallMaterial < Palette.Materials.Length &&
                 (uint)s.FloorMaterial < Palette.Materials.Length &&
@@ -158,13 +164,14 @@ public static class Geometry
             }
             interiors.Add((center,min,max));
         }
+        static float HighestFloor(Sector s) => s.Floor + Math.Max(0,s.Lift?.Travel ?? 0);
         var seen = new HashSet<Edge>();
         foreach (var w in map.Windows)
         {
             if (w == null || !seen.Add(w.Edge) || edges.GetValueOrDefault(w.Edge) != 2)
                 throw new InvalidDataException("A window needs one shared edge");
             Require(w.Sill < w.Lintel && map.Owners(w.Edge).All(s =>
-                w.Sill >= s.Floor && w.Lintel <= s.Ceiling), "Window must fit both sectors");
+                w.Sill >= HighestFloor(s) && w.Lintel <= s.Ceiling), "Window must fit both sectors throughout lift travel");
             Require(w.Depth is null or >= -8 and <= 8, "Window depth must be between -8 and 8");
         }
         foreach (var door in map.Doors)

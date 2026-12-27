@@ -6,7 +6,7 @@ namespace Doomrender;
 internal sealed class DoorRenderer : IDisposable
 {
     private readonly record struct Frame(Edge Edge, Vector2 A, Vector2 B, Vector2 Half,
-        float Floor, float Ceiling, int Light);
+        Sector First, Sector Second, float Ceiling, int Light);
     private readonly List<Frame> frames = [];
     private readonly Texture2D texture = PixelArt.DoorPanel();
 
@@ -17,7 +17,7 @@ internal sealed class DoorRenderer : IDisposable
         {
             var rooms = map.Owners(door.Edge).ToArray();
             frames.Add(new(door.Edge,map.Vertices[door.A],map.Vertices[door.B],door.HalfDepth(map),
-                rooms.Max(s => s.Floor),rooms.Min(s => s.Ceiling),rooms.Max(s => s.Light)));
+                rooms[0],rooms[1],rooms.Min(s => s.Ceiling),rooms.Max(s => s.Light)));
         }
     }
 
@@ -29,11 +29,12 @@ internal sealed class DoorRenderer : IDisposable
         foreach (var frame in frames)
         {
             float open = motion?.GetValueOrDefault(frame.Edge)?.Open ?? 0;
-            if (open >= 1) continue;
-            float middle = (frame.Floor + frame.Ceiling) / 2;
-            float travel = open * (middle - frame.Floor);
+            float floor = Math.Max(frame.First.Floor,frame.Second.Floor);
+            if (open >= 1 || floor >= frame.Ceiling) continue;
+            float middle = (floor + frame.Ceiling) / 2;
+            float travel = open * (middle - floor);
             int light = lighting ? frame.Light : 220;
-            Panel(frame,frame.Floor,middle-travel,open,1,light);
+            Panel(frame,floor,middle-travel,open,1,light);
             Panel(frame,middle+travel,frame.Ceiling,1,open,light);
         }
         Rlgl.End();

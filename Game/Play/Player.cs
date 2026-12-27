@@ -15,6 +15,7 @@ public sealed class Player
     private const float CommandSpeed = 35f / (3 * 32);
     private const float StepResponse = 34f;
     private WalkSpace? space;
+    internal Level? PlayMap { get; private set; }
     internal IReadOnlyDictionary<Edge,DoorMotion>? Doors => space?.Doors;
     private Vector2 position, velocity;
     private float feet, verticalSpeed, yaw, pitch;
@@ -34,7 +35,8 @@ public sealed class Player
 
     public bool Spawn(Level map)
     {
-        space = new WalkSpace(map);
+        PlayMap = map.Sectors.Any(s => s.Lift != null) ? map.Copy() : map;
+        space = new WalkSpace(PlayMap);
         if (!space.Start(out position, out feet, out yaw))
         {
             space = null;
@@ -62,7 +64,8 @@ public sealed class Player
         yaw += look.X;
         pitch = Math.Clamp(pitch - look.Y, -1.52f, 1.52f);
         Vector2 forward = new(MathF.Cos(yaw), MathF.Sin(yaw));
-        if (use) DoorMotion.Use(space.Doors.Values, position, forward);
+        if (use && !DoorMotion.Use(space.Doors.Values, position, forward) && grounded)
+            space.UseLift();
         // Independent forward and lateral thrust preserves the classic diagonal speed boost.
         var right = new Vector2(-forward.Y, forward.X);
         var target = (forward * (move.X * (run ? 50 : 25)) +
@@ -80,6 +83,8 @@ public sealed class Player
         for (int i = 0; i < steps; i++)
         {
             foreach (var door in space.Doors.Values) door.Advance(position,h);
+            float ride = space.AdvanceLifts(h);
+            if (grounded) feet += ride;
             if (grounded)
             {
                 velocity += (target - velocity) * (Vector2.Dot(velocity, target) < 0 || move == default ? brake : drive);

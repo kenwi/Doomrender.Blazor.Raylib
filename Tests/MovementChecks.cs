@@ -108,6 +108,52 @@ public static class MovementChecks
         Move(60);
         Check(Eye().X < 4, "Source headroom blocks step");
 
+        void Ride(int frames, bool activate = true)
+        {
+            for (int i = 0; i < frames; i++)
+                player.Advance(1f/60,default,use:activate && i == 0);
+        }
+
+        var elevator = Rooms(2);
+        elevator.Sectors[0].Lift = new LiftSettings(2);
+        Start(elevator);
+        Ride(24);
+        Check(Math.Abs(Eye().Y - 2.6f) < .001f && elevator.Sectors[0].Floor == 0,
+            "Lift carries stationary player without changing editor geometry");
+        Ride(180,false);
+        Check(Eye().Y == 3.6f, "Manual lift waits at destination");
+        Ride(60);
+        Check(Eye().Y == 1.6f, "Space sends manual lift home");
+        Ride(60);
+        Move(30);
+        Check(Eye().X > 5 && Eye().Y == 3.6f, "Step off raised lift onto landing");
+
+        var lowering = Rooms(-1);
+        lowering.Sectors[0].Lift = new LiftSettings(-1,1);
+        var roundTrip = Level.Parse(lowering.Copy().Json());
+        Check(roundTrip.Sectors[0].Lift == lowering.Sectors[0].Lift, "Lift settings survive save and reload");
+        Start(roundTrip);
+        Ride(78);
+        Check(Math.Abs(Eye().Y - .6f) < .001f, "Lift return delay starts on arrival, not activation");
+        Ride(42,false);
+        Check(Eye().Y == 1.6f, "Timed lift returns with passenger");
+        Ride(30);
+        Move(24);
+        Ride(100,false);
+        Check(Eye().X > 4.5f && Eye().Y < .61f && player.PlayMap!.Sectors[0].Floor == 0,
+            "Empty lift returns without moving a player who stepped off");
+        Start(roundTrip);
+        Check(Eye().Y == 1.6f, "Respawn resets lift motion");
+
+        var lockRoom = Rooms();
+        lockRoom.Sectors[0].Lift = new LiftSettings(-2);
+        lockRoom.Doors.Add(new Door(1,2));
+        Start(lockRoom);
+        Move(24);
+        Ride(24);
+        Check(player.Doors![new Edge(1,2)].Open == 1 && Eye().Y == 1.6f,
+            "Facing a nearby door operates it without activating the lift");
+
         var doorway = Rooms();
         doorway.Doors.Add(new Door(1,2) { Depth = 1 });
         var saved = Level.Parse(doorway.Copy().Json());

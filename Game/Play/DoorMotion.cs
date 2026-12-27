@@ -19,7 +19,7 @@ internal sealed class DoorMotion(Level map, Door door)
         return delta - HalfDepth * Math.Clamp(Vector2.Dot(delta,HalfDepth) / HalfDepth.LengthSquared(), -1, 1);
     }
 
-    public static void Use(IEnumerable<DoorMotion> doors, Vector2 position, Vector2 forward)
+    public static bool Use(IEnumerable<DoorMotion> doors, Vector2 position, Vector2 forward)
     {
         DoorMotion? nearest = null;
         float reach = .8f;
@@ -31,7 +31,9 @@ internal sealed class DoorMotion(Level map, Door door)
             nearest = door;
             reach = distance;
         }
-        if (nearest != null) nearest.hold = 2.5f;
+        if (nearest == null) return false;
+        nearest.hold = 2.5f;
+        return true;
     }
 
     public void Advance(Vector2 position, float dt)

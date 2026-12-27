@@ -19,6 +19,7 @@ public sealed class Preview : IDisposable
     public Camera3D Camera => playing ? player.Camera : flight.Camera;
 
     private Editor? rendered;
+    private Level? renderedMap;
 
     internal void Sync(Editor editor)
     {
@@ -28,11 +29,12 @@ public sealed class Preview : IDisposable
             revision = -1;
             positioned = false;
         }
-        var map = editor.PreviewMap;
-        if (revision != editor.Revision)
+        var map = playing ? player.PlayMap! : editor.PreviewMap;
+        if (revision != editor.Revision || renderedMap != map)
         {
             scene ??= new SceneRenderer();
             scene.Rebuild(map);
+            renderedMap = map;
             revision = editor.Revision;
         }
         if (map.Sectors.Count == 0) positioned = false;
@@ -50,8 +52,8 @@ public sealed class Preview : IDisposable
             editor.Notify("No room for a player. Increase floor space or headroom.");
             return;
         }
-        Sync(editor);
         playing = play;
+        Sync(editor);
         Active = true;
         ModeChanged?.Invoke(true);
         if (!context.IsBrowser) context.MouseCapture.Request();
@@ -77,7 +79,11 @@ public sealed class Preview : IDisposable
         }
         if (R.IsKeyPressed(KeyboardKey.Home))
         {
-            if (playing) player.Spawn(map);
+            if (playing)
+            {
+                player.Spawn(map);
+                Sync(rendered!);
+            }
             else flight.Reset(map);
         }
         var delta = capture.ConsumeDelta();
@@ -104,8 +110,9 @@ public sealed class Preview : IDisposable
     public void Draw(bool captured, bool lighting)
     {
         scene!.Draw(Camera,lighting,playing ? player.Doors : null);
+        if (playing) return;
         string look = captured ? "Mouse" : "Click to look";
-        string controls = playing ? "R  Editor    WASD  Move    Shift  Run    Space  Open door" : "P  Editor    WASD  Fly    Q/E  Height";
+        const string controls = "P  Editor    WASD  Fly    Q/E  Height";
         string hints = $"{controls}    {look} / Arrows  Look    Home  Reset    L  Light {(lighting ? "ON" : "OFF")}";
         R.DrawRectangle(16, R.GetScreenHeight()-48, R.MeasureText(hints,16)+28, 34, new Color(13,19,25,220));
         R.DrawText(hints,30,R.GetScreenHeight()-39,16,Color.RayWhite);

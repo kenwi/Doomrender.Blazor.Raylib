@@ -21,7 +21,8 @@ public sealed class DesktopCheck : GameBase
         ("hangar-start", new(0,1.6f,0), new(8,1.6f,0)),
         ("hangar-window", new(9,1.65f,7.5f), new(10.5f,1,9)),
         ("door-closed", new(27.4f,1.6f,10.75f), new(28.5f,1.4f,14)),
-        ("door-opening", new(27.4f,1.6f,10.75f), new(28.5f,1.4f,14))
+        ("door-opening", new(27.4f,1.6f,10.75f), new(28.5f,1.4f,14)),
+        ("lift-lowered", new(-3,2.1f,8), new(-5,-1,2))
     ];
     private int frame;
     private static readonly string Output = Path.GetFullPath("artifacts");
@@ -93,6 +94,15 @@ public sealed class DesktopCheck : GameBase
                 var hangar = Level.Parse(File.ReadAllText("assets/Maps/E1M1Hangar.json"));
                 showcase!.Rebuild(hangar);
                 doors = new WalkSpace(hangar).Doors;
+                break;
+            case 120:
+                var yard = Level.Parse(File.ReadAllText("assets/Maps/Courtyard.json"));
+                yard.Sectors[0].Lift = new LiftSettings(-2);
+                var passenger = new Player();
+                if (!passenger.Spawn(yard)) throw new Exception("Lift spawn failed");
+                showcase!.Rebuild(passenger.PlayMap!);
+                for (int i = 0; i < 4; i++) passenger.Advance(.25f,default,use:i == 0);
+                doors = null;
                 break;
         }
         if (frame >= 109+Views.Length) Context.Runtime.RequestQuit();

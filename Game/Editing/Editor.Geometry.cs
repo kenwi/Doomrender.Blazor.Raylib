@@ -87,14 +87,37 @@ public sealed partial class Editor
         selected = new(Kind.Sector, Map.Sectors.Count - 1);
     }
 
-    private void SplitEdge(Edge edge, Vector2 point)
+    internal Vector2? InsertionPoint(Edge edge, Vector2 point, bool snap)
     {
         var a = Map.Vertices[edge.A];
         var b = Map.Vertices[edge.B];
         var cut = Project(point, a, b);
-        if (cut == a || cut == b)
+        if (!snap) return cut == a || cut == b ? null : cut;
+
+        // Intersect with the grid instead of rounding both axes and bending the wall.
+        Vector2? best = null;
+        void TryAxis(float start, float end, float value, bool horizontal)
         {
-            Notify("Split between the two endpoints.");
+            float first = MathF.Floor(Math.Min(start,end) / gridSize) + 1;
+            float last = MathF.Ceiling(Math.Max(start,end) / gridSize) - 1;
+            if (first > last) return;
+            float line = Math.Clamp(MathF.Round(value / gridSize),first,last) * gridSize;
+            var candidate = a + (b-a) * ((line-start)/(end-start));
+            if (horizontal) candidate.X = line;
+            else candidate.Y = line;
+            if (best == null || Vector2.DistanceSquared(candidate,cut) < Vector2.DistanceSquared(best.Value,cut))
+                best = candidate;
+        }
+        TryAxis(a.X,b.X,cut.X,true);
+        TryAxis(a.Y,b.Y,cut.Y,false);
+        return best;
+    }
+
+    private void SplitEdge(Edge edge, Vector2 point)
+    {
+        if (InsertionPoint(edge,point,SnapInsertion) is not { } cut)
+        {
+            Notify(SnapInsertion ? "No interior grid point. Use a finer grid or hold Shift." : "Split between the two endpoints.");
             return;
         }
         int id = Map.Vertices.Count;

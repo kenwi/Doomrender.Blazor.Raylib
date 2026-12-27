@@ -4,7 +4,7 @@ using R = Raylib_cs.Raylib;
 
 namespace Doomrender;
 
-internal sealed class SceneRenderer : IDisposable
+internal sealed partial class SceneRenderer : IDisposable
 {
     private readonly record struct Vertex(Vector3 Position, Vector2 UV, Color Original, Color Lit);
     private readonly List<(Mesh Mesh, int Index, Color[] Lit)> batches = [];
@@ -14,7 +14,7 @@ internal sealed class SceneRenderer : IDisposable
     private static readonly float[] SpriteSizes = [1.35f,1.9f,4f,1.8f,2f,2.6f,2.2f,3.5f,1.9f,2.4f];
     private readonly Material[] materials = new Material[Palette.Materials.Length];
     private readonly Texture2D[] images = new Texture2D[SpriteSizes.Length];
-    private (Sprite Sprite, Color Lit)[] sprites = [];
+    private (Sprite Sprite, Color Lit, Sector? Lift, float Base)[] sprites = [];
 
     public SceneRenderer()
     {
@@ -22,6 +22,7 @@ internal sealed class SceneRenderer : IDisposable
         {
             materials[i] = R.LoadMaterialDefault();
             var texture = PixelArt.Surface(i);
+            surfaceIds[i] = texture.Id;
             R.SetTextureWrap(texture, TextureWrap.Repeat);
             R.SetMaterialTexture(ref materials[i], MaterialMapIndex.Albedo, texture);
         }
@@ -44,7 +45,8 @@ internal sealed class SceneRenderer : IDisposable
             var p = sprite.Position;
             var room = bounds.FirstOrDefault(b => p.X >= b.min.X && p.X <= b.max.X &&
                 p.Y >= b.min.Y && p.Y <= b.max.Y && Geometry.Contains(map,b.room,p)).room;
-            return (sprite with { }, SectorLighting.Tint(room?.Light ?? 192));
+            return (sprite with { }, SectorLighting.Tint(room?.Light ?? 192),
+                room?.Lift != null ? room : null, room?.Floor ?? 0);
         }).ToArray();
         var groups = new List<Vertex>[materials.Length];
         for (int i = 0; i < groups.Length; i++) groups[i] = [];
@@ -55,14 +57,16 @@ internal sealed class SceneRenderer : IDisposable
         foreach (var s in map.Sectors)
         {
             var tint = SectorLighting.Tint(s.Light);
+            var floor = s.Lift == null ? groups[s.FloorMaterial] : new List<Vertex>();
             Vertex Floor(Vector2 p) => new(At(p,s.Floor),p/2,s.Sky ? Color.White : new Color(177,174,183,255),tint);
             Vertex Ceiling(Vector2 p) => new(At(p,s.Ceiling),p/2,new Color(120,129,149,255),tint);
             foreach (var (a,b,c) in Geometry.Triangles(map,s))
             {
-                groups[s.FloorMaterial].AddRange([Floor(a),Floor(c),Floor(b)]);
+                floor.AddRange([Floor(a),Floor(c),Floor(b)]);
                 if (!s.Sky) groups[s.CeilingMaterial].AddRange([Ceiling(a),Ceiling(b),Ceiling(c)]);
             }
 
+            if (s.Lift != null) liftFloors.Add((s,floor));
             var loop = s.Loop.Select(i => map.Vertices[i]).ToArray();
             double area = 0;
             for (int i = 0; i < loop.Length; i++)
@@ -76,17 +80,27 @@ internal sealed class SceneRenderer : IDisposable
                 var neighbor = owners[edge].FirstOrDefault(other => other != s);
                 var window = windows.GetValueOrDefault(edge);
                 var frame = frames.GetValueOrDefault(edge);
-                var batch = groups[s.WallMaterial];
-                foreach (var span in WallSpans.For(s,neighbor,window))
-                {
-                    if (frame.Depth != 0 && ReferenceEquals(frame.Side,s))
-                        WindowWall(batch,a,b,frame.Offset,span,s,span.Top == window!.Sill,tint);
-                    else Wall(batch,a,b,span,s);
-                }
+                var side = new WallSide(a,b,s,neighbor,window,frame);
+                if (s.Lift != null || neighbor?.Lift != null) liftWalls.Add(side);
+                else side.Emit(groups[s.WallMaterial]);
             }
         }
         for (int i = 0; i < groups.Length; i++)
             if (groups[i].Count > 0) batches.Add((Upload(groups[i]),i,groups[i].Select(v => v.Lit).ToArray()));
+    }
+
+    private readonly record struct WallSide(Vector2 A, Vector2 B, Sector Room, Sector? Neighbor,
+        Window? Window, WindowFrame Frame)
+    {
+        public void Emit(List<Vertex> batch)
+        {
+            foreach (var span in WallSpans.For(Room,Neighbor,Window))
+            {
+                if (Frame.Depth != 0 && ReferenceEquals(Frame.Side,Room))
+                    WindowWall(batch,A,B,Frame.Offset,span,Room,span.Top == Window!.Sill,SectorLighting.Tint(Room.Light));
+                else Wall(batch,A,B,span,Room);
+            }
+        }
     }
 
     private static void WindowWall(List<Vertex> batch, Vector2 a, Vector2 b, Vector2 offset,
@@ -167,13 +181,14 @@ internal sealed class SceneRenderer : IDisposable
         }
         var right = Vector3.Normalize(Vector3.Cross(camera.Target-camera.Position,camera.Up));
         if (lighting) R.BeginShaderMode(sectorLighting.Shader);
+        DrawLifts(lighting);
         doors.Draw(motion,lighting);
-        foreach (var (sprite,tint) in sprites.OrderByDescending(s =>
+        foreach (var (sprite,tint,lift,origin) in sprites.OrderByDescending(s =>
             Vector3.DistanceSquared(camera.Position,At(s.Sprite.Position,s.Sprite.Elevation))))
         {
             var texture = images[sprite.Image];
             float size = SpriteSizes[sprite.Image];
-            var anchor = At(sprite.Position,sprite.Elevation)
+            var anchor = At(sprite.Position,sprite.Elevation + ((lift?.Floor ?? origin) - origin))
                 + right*sprite.OffsetX + camera.Up*sprite.OffsetY;
             R.DrawBillboardPro(camera,texture,new Rectangle(0,0,texture.Width,texture.Height),
                 anchor,camera.Up,new Vector2(size),new Vector2(size/2,0),0,lighting ? tint : Color.White);
@@ -186,6 +201,8 @@ internal sealed class SceneRenderer : IDisposable
     {
         foreach (var batch in batches) R.UnloadMesh(batch.Mesh);
         batches.Clear();
+        liftFloors.Clear();
+        liftWalls.Clear();
         litColors = false;
     }
 

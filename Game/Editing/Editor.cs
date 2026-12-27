@@ -39,6 +39,8 @@ public sealed partial class Editor(Level level)
     private readonly List<Level> undo = [], redo = [];
     private int image;
     private bool grid = true, fit = true, panning, dragging;
+    private bool snapInsertions = true;
+    private bool SnapInsertion => snapInsertions && grid && !Shift;
     private const float MinGrid = .125f, MaxGrid = 8;
     private float gridSize = .5f;
 
@@ -76,6 +78,7 @@ public sealed partial class Editor(Level level)
     private void ChangeTool(Tool next)
     {
         tool = next;
+        liftPanel = false;
         EndDrag();
         selected = hover = default;
         draft.Clear();
@@ -340,6 +343,7 @@ public sealed partial class Editor(Level level)
                 }
                 break;
             default:
+                liftPanel = false;
                 selected = hover;
                 dragging = selected.Kind is Kind.Vertex or Kind.Sprite;
                 press = mouse;

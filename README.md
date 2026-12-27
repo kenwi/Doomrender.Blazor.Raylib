@@ -32,7 +32,10 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
   Optionally add bends inside the sector. Hover another boundary vertex until
   **SPLIT** appears, then click it. Both sides inherit the original properties;
   the new sector is selected. **Ctrl+Z** undoes the whole cut.
-- Hover an edge and press **I** to split it at the pointer, or select it for a midpoint split.
+- Hover an edge and press **I** to insert a vertex at the amber marker. Both
+  insertion and midpoint splits snap to the nearest grid line crossing the
+  edge without bending it. Hold **Shift** to bypass snapping once, or select
+  an edge and turn **Snap inserts** off to keep snapping only for other tools.
   Split twice to define the width of a window. Select the middle shared segment,
   add a window and adjust its sill and lintel. Both heights must fit both rooms.
   **Auto depth** extends the sill and lintel to a parallel wall within 2 units,
@@ -47,6 +50,14 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
   In Play, stand within 0.8 units of either face, look toward the door and
   press **Space**. The panels close automatically once the doorway is clear
   and at least 2.5 seconds have elapsed since activation.
+- Select a sector and choose **Lift settings → Enable lift**. Choose **Up**
+  or **Down** and set **Travel** in 0.25-unit steps. Only the floor moves.
+  For example, to reach a landing at height 3 from floor 1, choose Up and
+  travel 2. Leave at least 1.8 units of clearance above the higher stop.
+  Stand on the floor in Play and press **Space**. A nearby door you're
+  facing takes priority. With **Auto return** off, press Space again at the
+  destination to go back. With it on, **Wait (s)** starts on arrival and
+  the lift returns even if you step off. Home resets lifts to their start.
 - **B** places a sprite. Choose an image, click to place, then adjust its elevation
   (absolute base height), horizontal and vertical image offsets (world units).
   Drag the marker to move the anchor. Positive offsets shift the image right and up.

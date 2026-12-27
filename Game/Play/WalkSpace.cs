@@ -10,6 +10,8 @@ internal sealed class WalkSpace
     private readonly record struct Side(Vector2 A, Vector2 B, int Neighbor, Vector2 Offset, DoorMotion? Door);
     public Dictionary<Edge,DoorMotion> Doors { get; }
     private readonly Level map;
+    private readonly Dictionary<int,LiftMotion> lifts = [];
+    private readonly List<int> supportingRooms = [];
     private readonly Side[][] sides;
     private readonly int[] touched;
     private int room;
@@ -18,6 +20,9 @@ internal sealed class WalkSpace
     public WalkSpace(Level map)
     {
         this.map = map;
+        for (int i = 0; i < map.Sectors.Count; i++)
+            if (map.Sectors[i].Lift is { } settings)
+                lifts.Add(i,new LiftMotion(map.Sectors[i],settings));
         Doors = map.Doors.ToDictionary(d => d.Edge, d => new DoorMotion(map,d));
         touched = new int[map.Sectors.Count];
         var owners = new Dictionary<Edge, (int First, int Second)>();
@@ -40,6 +45,32 @@ internal sealed class WalkSpace
 
     private static float Roof(Sector sector) => sector.Sky ? float.PositiveInfinity : sector.Ceiling;
 
+    public void UseLift()
+    {
+        if (lifts.TryGetValue(room,out var lift) && map.Sectors[room].Floor == support)
+            lift.Activate();
+    }
+
+    private void RememberSupport(int count)
+    {
+        if (lifts.Count == 0) return;
+        supportingRooms.Clear();
+        for (int i = 0; i < count; i++) supportingRooms.Add(touched[i]);
+    }
+
+    public float AdvanceLifts(float dt)
+    {
+        if (lifts.Count == 0) return 0;
+        // Stop rising while the player straddles a lower doorway.
+        foreach (var (index,lift) in lifts)
+            lift.Advance(dt, supportingRooms.Contains(index) ? Ceiling - Height : float.PositiveInfinity);
+        float previous = support;
+        support = map.Sectors[room].Floor;
+        foreach (int index in supportingRooms)
+            support = Math.Max(support,map.Sectors[index].Floor);
+        return support - previous;
+    }
+
     public bool Start(out Vector2 point, out float feet, out float yaw)
     {
         point = default;
@@ -51,7 +82,8 @@ internal sealed class WalkSpace
             foreach (var candidate in Starts(sector))
             {
                 if (!Geometry.Contains(map, sector, candidate) ||
-                    !Fits(candidate, sector.Floor, 0, out support, out float roof, out _, out _, out _)) continue;
+                    !Fits(candidate, sector.Floor, 0, out support, out float roof, out int count, out _, out _)) continue;
+                RememberSupport(count);
                 Ceiling = roof;
                 point = candidate;
                 feet = support;
@@ -96,6 +128,7 @@ internal sealed class WalkSpace
                 out int count, out var normal, out float depth))
             {
                 position = next;
+                RememberSupport(count);
                 support = floor;
                 Ceiling = roof;
                 // Exactly on a shared edge, keep the last known interior.

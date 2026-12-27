@@ -76,6 +76,9 @@ Reject("Nested sector", m => {
 });
 Reject("Unsupported version", m => m.Version++);
 Reject("Invalid sector brightness", m => m.Sectors[0].Light = 256);
+Reject("Lift intersects ceiling", m => m.Sectors[2].Lift = new LiftSettings(2));
+Reject("Lift intersects sill", m => m.Sectors[0].Lift = new LiftSettings(1));
+Reject("Negative lift delay", m => m.Sectors[0].Lift = new LiftSettings(-1,-1));
 var snapshot = sample.Copy();
 snapshot.Sectors[0].Light = 64;
 snapshot.Sectors[0].Loop.Reverse();
@@ -83,11 +86,19 @@ Check(sample.Sectors[0].Light == 192 && sample.Sectors[0].Loop[0] == 0, "Indepen
 Check(Level.Parse(snapshot.Json()).Sectors[0].Light == 64, "Sector brightness round trip");
 var editor = new Editor(sample);
 Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.5f,-.5f), "Default half-unit grid");
+Check(editor.InsertionPoint(edge,new(-2.1f,.64f),true) == new Vector2(-2,.5f), "Insert on the active grid");
+Check(editor.InsertionPoint(new Edge(0,1),new(-11.4f,-4.6f),true) == new Vector2(-11.5f,-4.5f),
+    "Grid insertion preserves a diagonal edge");
 editor.ResizeGrid(finer:true);
+Check(editor.InsertionPoint(edge,new(-2.1f,.64f),true) == new Vector2(-2,.75f), "Insertion follows grid changes");
+Check(editor.InsertionPoint(edge,new(-2.1f,.64f),false) is { } free && Math.Abs(free.Y-.64f)<.0001f,
+    "Free insertion ignores snapping");
 Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.75f,-.75f), "Quarter-unit grid");
 for (int i = 0; i < 10; i++) editor.ResizeGrid(finer:true);
 Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.625f,-.625f), "Minimum eighth-unit grid");
 for (int i = 0; i < 10; i++) editor.ResizeGrid(finer:false);
+Check(editor.InsertionPoint(new Edge(1,2),new(-6,-6),true) == new Vector2(-8,-6) &&
+    editor.InsertionPoint(new Edge(2,3),new(-2,-4),true) == null, "Coarse grid skips endpoints and unsplittable edges");
 Check(editor.Snap(new(9,-9)) == new Vector2(8,-8) && !editor.Modified, "Maximum grid leaves map unmodified");
 var split = new Editor(new Level
 {

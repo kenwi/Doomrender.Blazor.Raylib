@@ -53,9 +53,13 @@ public sealed record Sector
     public int WallMaterial { get; set; }
     public int FloorMaterial { get; set; } = 1;
     public int CeilingMaterial { get; set; } = 2;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LiftSettings? Lift { get; set; }
     [JsonIgnore] public IEnumerable<Edge> Edges =>
         Loop.Select((a,i) => new Edge(a, Loop[(i+1)%Loop.Count]));
 }
+
+public sealed record LiftSettings(float Travel, float? ReturnDelay = null);
 
 public sealed record Window(int A, int B, float Sill, float Lintel)
 {

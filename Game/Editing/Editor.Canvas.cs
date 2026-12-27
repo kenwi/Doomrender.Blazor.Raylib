@@ -160,6 +160,7 @@ public sealed partial class Editor
         if (largest * zoom * zoom < 3200) return;
         var p = Screen(anchor);
         string name = $"S{id:00}" + (sector.Sky ? "  SKY" : "");
+        if (sector.Lift is { } lift) name += $"  LIFT {lift.Travel:+0.##;-0.##}";
         string heights = $"{sector.Floor:0.##} / {sector.Ceiling:0.##}";
         Label(name, (int)p.X - R.MeasureText(name, 16) / 2, (int)p.Y - 17,
             hit == selected ? Amber : sector.Sky ? Aqua : Text);
@@ -212,6 +213,12 @@ public sealed partial class Editor
             }
         }
         if (!InCanvas || panning) return;
+        if (!dragging && tool == Tool.Select && hover.Kind == Kind.Edge)
+        {
+            if (InsertionPoint(hover.Edge,World(mouse),SnapInsertion) is { } cut)
+                Corner(Screen(cut), Amber, 4);
+            return;
+        }
         var target = Target();
         var point = Screen(target);
         bool split = tool == Tool.Draw && SplitCandidate(target) >= 0;
