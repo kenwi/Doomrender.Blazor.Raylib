@@ -9,7 +9,7 @@ namespace Doomrender;
 
 public sealed class Player
 {
-    private const float Eye = 1.6f, Gravity = 24;
+    private const float DefaultEye = 1.6f, Gravity = 24;
     // Doom adds command / 32 each tic and retains 29/32 after moving.
     // Convert steady speed at 35 Hz using 32 map units per world unit.
     private const float CommandSpeed = 35f / (3 * 32);
@@ -20,22 +20,24 @@ public sealed class Player
     private Vector2 position, velocity;
     private float feet, verticalSpeed, yaw, pitch;
     private float eyeOffset, eyeVelocity;
+    private float eye = DefaultEye;
     private bool grounded;
 
     public Camera3D Camera
     {
         get
         {
-            Vector3 eye = new(position.X, feet + Eye + eyeOffset, position.Y);
+            Vector3 viewEye = new(position.X, feet + eye + eyeOffset, position.Y);
             Vector3 horizontal = new(MathF.Cos(yaw), 0, MathF.Sin(yaw));
             var view = horizontal * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch);
-            return new(eye, eye + view, Vector3.UnitY, 72, CameraProjection.Perspective);
+            return new(viewEye, viewEye + view, Vector3.UnitY, 72, CameraProjection.Perspective);
         }
     }
 
     public bool Spawn(Level map)
     {
         PlayMap = map.Sectors.Any(s => s.Lift != null) ? map.Copy() : map;
+        eye = map.Spawn != null ? DoomMap.Eye : DefaultEye;
         space = new WalkSpace(PlayMap);
         if (!space.Start(out position, out feet, out yaw))
         {
@@ -114,7 +116,7 @@ public sealed class Player
             float impulse = (eyeVelocity + StepResponse * eyeOffset) * h;
             eyeOffset = (eyeOffset + impulse) * decay;
             eyeVelocity = (eyeVelocity - StepResponse * impulse) * decay;
-            eyeOffset = Math.Clamp(eyeOffset, -Eye / 2, space.Ceiling - feet - Eye - .1f);
+            eyeOffset = Math.Clamp(eyeOffset, -eye / 2, space.Ceiling - feet - eye - .1f);
             if (MathF.Abs(eyeOffset) < .0001f && MathF.Abs(eyeVelocity) < .005f)
                 eyeOffset = eyeVelocity = 0;
         }

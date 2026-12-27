@@ -194,8 +194,8 @@ public sealed partial class Editor
                 ActionRow(s.Sky ? "Sky   ON" : "Sky   OFF", () => Edit(() => s.Sky = !s.Sky), s.Sky);
                 Note("MATERIALS", true);
                 Choice("Walls", MaterialLabels, s.WallMaterial, v => Edit(() => Faces.PaintWalls(s, v)));
-                Choice("Floor", MaterialLabels, s.FloorMaterial, v => Edit(() => s.FloorMaterial = v));
-                Choice("Ceiling", MaterialLabels, s.CeilingMaterial, v => Edit(() => s.CeilingMaterial = v));
+                Choice("Floor", MaterialLabels, s.FloorMaterial, v => Edit(() => { s.FloorMaterial = v; s.FloorTexture = null; }));
+                Choice("Ceiling", MaterialLabels, s.CeilingMaterial, v => Edit(() => { s.CeilingMaterial = v; s.CeilingTexture = null; }));
                 ActionRow(s.Lift == null ? "Lift settings" : $"Lift: {s.Lift.Travel:+0.##;-0.##} units",
                     () => liftPanel = true, s.Lift != null);
                 ActionRow("Delete sector", DeleteSelection);

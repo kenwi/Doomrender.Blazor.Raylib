@@ -12,6 +12,8 @@ public sealed class Level
     public List<Window> Windows { get; set; } = [];
     public List<Door> Doors { get; set; } = [];
     public List<Sprite> Sprites { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpawnPoint? Spawn { get; set; }
 
     public string Json() => JsonSerializer.Serialize(this, MapJson.Default.Level);
     public Level Copy() => new()
@@ -25,7 +27,8 @@ public sealed class Level
         }).ToList(),
         Windows = [.. Windows],
         Doors = [.. Doors],
-        Sprites = Sprites.Select(s => s with { }).ToList()
+        Sprites = Sprites.Select(s => s with { }).ToList(),
+        Spawn = Spawn
     };
     public static Level Parse(string text)
     {
@@ -57,6 +60,12 @@ public sealed record Sector
     public int WallMaterial { get; set; }
     public int FloorMaterial { get; set; } = 1;
     public int CeilingMaterial { get; set; } = 2;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WallTexture { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FloorTexture { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CeilingTexture { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float FloorOffsetX { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -82,10 +91,19 @@ public sealed class WallFace
     public float OffsetX { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float OffsetY { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Upper { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Middle { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lower { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Anchor { get; set; } = -1;
     [JsonIgnore] public Edge Edge => new(A,B);
     public WallFace Clone() => new()
     {
-        A = A, B = B, Material = Material, OffsetX = OffsetX, OffsetY = OffsetY
+        A = A, B = B, Material = Material, OffsetX = OffsetX, OffsetY = OffsetY,
+        Upper = Upper, Middle = Middle, Lower = Lower, Anchor = Anchor
     };
 }
 
@@ -118,9 +136,19 @@ public sealed record Sprite
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
     public int Image { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Frame { get; set; }
+}
+
+public sealed class SpawnPoint
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Yaw { get; set; }
 }
 
 [JsonSourceGenerationOptions(IncludeFields = true, WriteIndented = true,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(Level))]
+[JsonSerializable(typeof(SpawnPoint))]
 internal partial class MapJson : JsonSerializerContext;

@@ -75,6 +75,8 @@ internal sealed class WalkSpace
     {
         point = default;
         feet = yaw = 0;
+        if (map.Spawn is { } spawn && TrySpawn(new Vector2(spawn.X, spawn.Y), spawn.Yaw, out point, out feet, out yaw))
+            return true;
         for (room = 0; room < map.Sectors.Count; room++)
         {
             var sector = map.Sectors[room];
@@ -95,6 +97,27 @@ internal sealed class WalkSpace
                 }
                 return true;
             }
+        }
+        return false;
+    }
+
+    private bool TrySpawn(Vector2 candidate, float facing, out Vector2 point, out float feet, out float yaw)
+    {
+        point = default;
+        feet = yaw = 0;
+        for (room = 0; room < map.Sectors.Count; room++)
+        {
+            var sector = map.Sectors[room];
+            if (!Geometry.Contains(map, sector, candidate)) continue;
+            if (Roof(sector) < sector.Floor + Height) continue;
+            if (!Fits(candidate, sector.Floor, 0, out support, out float roof, out int count, out _, out _))
+                continue;
+            RememberSupport(count);
+            Ceiling = roof;
+            point = candidate;
+            feet = support;
+            yaw = facing;
+            return true;
         }
         return false;
     }

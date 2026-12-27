@@ -62,13 +62,17 @@ public sealed partial class Editor
         {
             case FaceKind.Floor:
                 sector.FloorMaterial = material;
+                sector.FloorTexture = null;
                 break;
             case FaceKind.Ceiling:
                 sector.CeilingMaterial = material;
+                sector.CeilingTexture = null;
                 break;
             default:
                 var wall = Faces.EnsureWall(sector, face.Edge);
                 wall.Material = material;
+                wall.Upper = wall.Middle = wall.Lower = null;
+                wall.Anchor = -1;
                 Faces.PruneWall(sector, wall);
                 break;
         }

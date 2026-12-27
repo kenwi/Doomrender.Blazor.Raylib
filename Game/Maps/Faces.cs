@@ -22,14 +22,14 @@ public static class Faces
 {
     public static WallFace WallPaint(Sector sector, Edge edge) =>
         sector.WallFaces?.Find(w => w.Edge == edge) ??
-        new WallFace { A = edge.A, B = edge.B, Material = sector.WallMaterial };
+        new WallFace { A = edge.A, B = edge.B, Material = sector.WallMaterial, Middle = sector.WallTexture, Anchor = -1 };
 
     public static WallFace EnsureWall(Sector sector, Edge edge)
     {
         sector.WallFaces ??= [];
         var found = sector.WallFaces.Find(w => w.Edge == edge);
         if (found != null) return found;
-        var created = new WallFace { A = edge.A, B = edge.B, Material = sector.WallMaterial };
+        var created = new WallFace { A = edge.A, B = edge.B, Material = sector.WallMaterial, Middle = sector.WallTexture, Anchor = -1 };
         sector.WallFaces.Add(created);
         return created;
     }
@@ -37,6 +37,8 @@ public static class Faces
     public static void PruneWall(Sector sector, WallFace wall)
     {
         if (wall.Material != sector.WallMaterial || wall.OffsetX != 0 || wall.OffsetY != 0) return;
+        if (wall.Upper != null || wall.Lower != null || wall.Middle != sector.WallTexture) return;
+        if (wall.Anchor >= 0) return;
         sector.WallFaces?.Remove(wall);
         if (sector.WallFaces is { Count: 0 }) sector.WallFaces = null;
     }
@@ -59,8 +61,14 @@ public static class Faces
     public static void PaintWalls(Sector sector, int material)
     {
         sector.WallMaterial = material;
+        sector.WallTexture = null;
         if (sector.WallFaces == null) return;
-        foreach (var wall in sector.WallFaces) wall.Material = material;
+        foreach (var wall in sector.WallFaces)
+        {
+            wall.Material = material;
+            wall.Upper = wall.Middle = wall.Lower = null;
+            wall.Anchor = -1;
+        }
         foreach (var wall in sector.WallFaces.ToArray()) PruneWall(sector, wall);
     }
 
@@ -74,12 +82,14 @@ public static class Faces
         sector.WallFaces.Add(new WallFace
         {
             A = edge.A, B = inserted, Material = paint.Material,
-            OffsetX = paint.OffsetX, OffsetY = paint.OffsetY
+            OffsetX = paint.OffsetX, OffsetY = paint.OffsetY,
+            Upper = paint.Upper, Middle = paint.Middle, Lower = paint.Lower, Anchor = paint.Anchor
         });
         sector.WallFaces.Add(new WallFace
         {
             A = inserted, B = edge.B, Material = paint.Material,
-            OffsetX = paint.OffsetX, OffsetY = paint.OffsetY
+            OffsetX = paint.OffsetX, OffsetY = paint.OffsetY,
+            Upper = paint.Upper, Middle = paint.Middle, Lower = paint.Lower, Anchor = paint.Anchor
         });
     }
 
@@ -92,6 +102,7 @@ public static class Faces
             {
                 wall.A = ids[wall.A];
                 wall.B = ids[wall.B];
+                if (wall.Anchor >= 0) wall.Anchor = ids[wall.Anchor];
             }
         }
     }
@@ -105,6 +116,7 @@ public static class Faces
             {
                 if (wall.A == from) wall.A = to;
                 if (wall.B == from) wall.B = to;
+                if (wall.Anchor == from) wall.Anchor = to;
             }
         }
     }

@@ -110,6 +110,8 @@ public static class Geometry
             Require((uint)s.WallMaterial < Palette.Materials.Length &&
                 (uint)s.FloorMaterial < Palette.Materials.Length &&
                 (uint)s.CeilingMaterial < Palette.Materials.Length, "Unknown material");
+            Require(ValidTexture(s.WallTexture) && ValidTexture(s.FloorTexture) && ValidTexture(s.CeilingTexture),
+                "Invalid texture name");
             Require(Bounded(s.FloorOffsetX) && Bounded(s.FloorOffsetY) &&
                 Bounded(s.CeilingOffsetX) && Bounded(s.CeilingOffsetY), "Invalid texture offset");
             if (s.WallFaces != null)
@@ -121,7 +123,10 @@ public static class Geometry
                     Require(seenWalls.Add(wall.Edge) && s.Edges.Contains(wall.Edge),
                         "Wall face must belong to the sector");
                     Require((uint)wall.Material < Palette.Materials.Length, "Unknown material");
+                    Require(ValidTexture(wall.Upper) && ValidTexture(wall.Middle) && ValidTexture(wall.Lower),
+                        "Invalid texture name");
                     Require(Bounded(wall.OffsetX) && Bounded(wall.OffsetY), "Invalid texture offset");
+                    Require(wall.Anchor == -1 || (uint)wall.Anchor < map.Vertices.Count, "Invalid texture anchor");
                 }
             }
             foreach (int index in s.Loop)
@@ -198,8 +203,17 @@ public static class Geometry
                 "Door needs standing clearance");
         }
         foreach (var sprite in map.Sprites)
+        {
             Require(sprite != null && Valid(sprite.Position) && Bounded(sprite.Elevation) &&
-                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY) && (uint)sprite.Image < Palette.Images.Length,
+                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY), "Invalid sprite");
+            bool framed = !string.IsNullOrEmpty(sprite!.Frame);
+            Require(framed ? sprite.Frame!.Length is >= 4 and <= 8 : (uint)sprite.Image < Palette.Images.Length,
                 "Invalid sprite");
+        }
+        if (map.Spawn is { } spawn)
+            Require(Valid(new Vector2(spawn.X, spawn.Y)) && float.IsFinite(spawn.Yaw), "Invalid spawn");
     }
+
+    private static bool ValidTexture(string? name) =>
+        name == null || name.Length is >= 1 and <= 8;
 }

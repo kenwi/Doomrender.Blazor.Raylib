@@ -8,6 +8,7 @@ internal sealed class Flight
 {
     private Vector3 position;
     private float yaw, pitch;
+    private float eye = 1.65f;
     private Vector3 Horizontal => new(MathF.Cos(yaw), 0, MathF.Sin(yaw));
     private Vector3 Forward => Horizontal * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch);
     private Vector3 Right => Vector3.Cross(Horizontal, Vector3.UnitY);
@@ -19,22 +20,31 @@ internal sealed class Flight
     public void Reset(Level map)
     {
         yaw = pitch = 0;
-        position = new(0,1.6f,0);
+        eye = map.Spawn != null ? DoomMap.Eye : 1.65f;
+        position = new(0,eye,0);
         if (map.Sectors.Count == 0) return;
-        var room = map.Sectors[0];
-        var center = room.Loop.Aggregate(Vector2.Zero,(p,i) => p + map.Vertices[i]) / room.Loop.Count;
-        if (!Geometry.Contains(map,room,center))
+        if (map.Spawn is { } spawn)
         {
-            var (a,b,c) = Geometry.Triangles(map,room).First();
+            var start = new Vector2(spawn.X, spawn.Y);
+            var room = map.Sectors.FirstOrDefault(s => Geometry.Contains(map, s, start)) ?? map.Sectors[0];
+            yaw = spawn.Yaw;
+            position = new(start.X, room.Floor + Math.Min(eye, (room.Ceiling - room.Floor) / 2), start.Y);
+            return;
+        }
+        var room0 = map.Sectors[0];
+        var center = room0.Loop.Aggregate(Vector2.Zero,(p,i) => p + map.Vertices[i]) / room0.Loop.Count;
+        if (!Geometry.Contains(map,room0,center))
+        {
+            var (a,b,c) = Geometry.Triangles(map,room0).First();
             center = (a+b+c)/3;
         }
-        var window = map.Windows.FirstOrDefault(w => room.Edges.Contains(w.Edge));
+        var window = map.Windows.FirstOrDefault(w => room0.Edges.Contains(w.Edge));
         if (window != null)
         {
             var target = (map.Vertices[window.A]+map.Vertices[window.B])/2 - center;
             yaw = MathF.Atan2(target.Y,target.X);
         }
-        position = new(center.X, room.Floor + Math.Min(1.65f,(room.Ceiling-room.Floor)/2), center.Y);
+        position = new(center.X, room0.Floor + Math.Min(eye,(room0.Ceiling-room0.Floor)/2), center.Y);
     }
 
     public void Update(float dt, Vector2 delta)

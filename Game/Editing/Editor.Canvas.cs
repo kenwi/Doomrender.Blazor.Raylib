@@ -84,6 +84,8 @@ public sealed partial class Editor
             var sprite = Map.Sprites[i];
             if (zoom < 10 && selected != hit && hover != hit)
                 R.DrawCircleV(Screen(sprite.Position),Math.Clamp(zoom*.5f,1,4),Amber);
+            else if (!string.IsNullOrEmpty(sprite.Frame))
+                R.DrawCircleV(Screen(sprite.Position), selected == hit || hover == hit ? 8 : 6, Amber);
             else Marker(Screen(sprite.Position), sprite.Image, selected == hit, hover == hit);
         }
         if (camera is { } view && Map.Sectors.Count > 0)

@@ -13,6 +13,9 @@ internal sealed class MapShelf
     private enum Panel { Closed, Maps, Save }
     private Panel mode;
     private string[] saves = [];
+    private string[] wadMaps = [];
+    private byte[]? wad;
+    private bool wadChecked;
     private string input = "", error = "";
     private int scroll, serial;
     private string? overwrite;
@@ -49,6 +52,33 @@ internal sealed class MapShelf
         while (R.GetCharPressed() > 0) { }
         try { saves = MapLibrary.Names(); }
         catch (Exception e) { saves = []; error = e.Message; }
+        if (panel == Panel.Maps) EnsureWad();
+    }
+
+    private void EnsureWad()
+    {
+        if (wadChecked) return;
+        wadChecked = true;
+        if (!R.FileExists("assets/DOOM2.WAD")) return;
+        unsafe
+        {
+            int size = 0;
+            byte* data = R.LoadFileData("assets/DOOM2.WAD", ref size);
+            if (data == null || size <= 0) return;
+            wad = new byte[size];
+            new ReadOnlySpan<byte>(data, size).CopyTo(wad);
+            R.UnloadFileData(data);
+        }
+        try { wadMaps = WadFile.Read(wad).MapNames(); }
+        catch (Exception e) { wad = null; wadMaps = []; error = e.Message; }
+    }
+
+    private void OpenWadMap(int index)
+    {
+        if (wad == null) throw new InvalidDataException("DOOM2.WAD is not loaded");
+        var converted = DoomMap.Convert(wad, wadMaps[index]);
+        Add(converted.Map, wadMaps[index]);
+        Current.Notify(converted.Summary);
     }
 
     public void Commands()
@@ -125,7 +155,7 @@ internal sealed class MapShelf
     private int Left => (R.GetScreenWidth()-700)/2;
     private int Top => (R.GetScreenHeight()-530)/2;
     private const int Rows = 7;
-    private int Count => saves.Length + (mode == Panel.Maps ? open.Count + Examples.Length : 0);
+    private int Count => saves.Length + (mode == Panel.Maps ? open.Count + Examples.Length + wadMaps.Length : 0);
 
     public void Update()
     {
@@ -195,7 +225,8 @@ internal sealed class MapShelf
         for (int i = scroll; i < last; i++)
         {
             int y = 142 + (i-scroll)*42;
-            int slot = save ? i : i-open.Count-Examples.Length;
+            int wadStart = open.Count + Examples.Length;
+            int saveStart = wadStart + wadMaps.Length;
             if (!save && i < open.Count)
             {
                 var doc = open[i];
@@ -209,14 +240,21 @@ internal sealed class MapShelf
                 if (open.Count > 1 && Button(574,y,102,closing == doc ? "Discard" : "Close"))
                 { Close(doc); return; }
             }
-            else if (slot < 0)
+            else if (!save && i < wadStart)
             {
                 if (draw) Text("BUNDLED",24,y+10,14,muted);
                 int index = i-open.Count;
                 if (Button(130,y,546,Examples[index].Name)) { Example(index); return; }
             }
+            else if (!save && i < saveStart)
+            {
+                if (draw) Text("WAD",24,y+10,14,muted);
+                int index = i-wadStart;
+                if (Button(130,y,546,wadMaps[index])) { OpenWadMap(index); return; }
+            }
             else
             {
+                int slot = save ? i : i-saveStart;
                 if (draw) Text("SAVED",24,y+10,14,muted);
                 if (!Button(130,y,546,saves[slot])) continue;
                 if (save) { input = saves[slot]; overwrite = null; error = ""; }
