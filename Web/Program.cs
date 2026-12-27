@@ -23,16 +23,5 @@ builder.Services.AddRayforge<StudioGame>(options =>
 });
 
 var host = builder.Build();
-var js = host.Services.GetRequiredService<IJSRuntime>();
-var files = await js.InvokeAsync<IJSInProcessObjectReference>("import", "./mapFiles.js");
-MapFiles.Configure(
-    json => files.InvokeVoid("save", json),
-    () => files.InvokeAsync<string?>("load"));
-MapLibrary.Configure(
-    () => files.Invoke<string[]>("names"),
-    name => files.Invoke<string?>("read", name) ?? throw new FileNotFoundException($"Map '{name}' not found."),
-    (name, json) => files.InvokeVoid("write", name, json));
-var preview = await js.InvokeAsync<IJSInProcessObjectReference>("import", "./preview.js");
-Preview.ModeChanged = active => preview.InvokeVoid("setPreview", active);
-Preview.FaceEditChanged = active => preview.InvokeVoid("setFaceEdit", active);
+await BrowserMaps.ConfigureAsync(host.Services.GetRequiredService<IJSRuntime>());
 await host.RunAsync();
