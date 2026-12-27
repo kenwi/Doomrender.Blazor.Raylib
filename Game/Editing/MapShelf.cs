@@ -7,7 +7,8 @@ namespace Doomrender;
 internal sealed class MapShelf
 {
     private static readonly (string Name, string File)[] Examples =
-        [("Cinder Meridian", "CinderMeridian"), ("Courtyard", "Courtyard")];
+        [("Cinder Meridian", "CinderMeridian"), ("Courtyard", "Courtyard"),
+         ("Hangar Nine", "HangarNine"), ("E1M1 - Hangar", "E1M1Hangar")];
     private readonly List<Editor> open = [];
     private enum Panel { Closed, Maps, Save }
     private Panel mode;

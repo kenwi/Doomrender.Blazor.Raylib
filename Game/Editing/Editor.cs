@@ -39,6 +39,17 @@ public sealed partial class Editor(Level level)
     private readonly List<Level> undo = [], redo = [];
     private int image;
     private bool grid = true, fit = true, panning, dragging;
+    private const float MinGrid = .125f, MaxGrid = 8;
+    private float gridSize = .5f;
+
+    internal void ResizeGrid(bool finer)
+    {
+        gridSize = Math.Clamp(gridSize * (finer ? .5f : 2), MinGrid, MaxGrid);
+        grid = true;
+    }
+
+    internal Vector2 Snap(Vector2 point) => Vector2.Round(point / gridSize) * gridSize;
+
     private Vector2 center, mouse, press, previous;
     private float zoom = 24;
     private string message = "";
@@ -152,7 +163,7 @@ public sealed partial class Editor(Level level)
             if (index >= 0) return Map.Vertices[index];
         }
         var p = World(mouse);
-        return grid && !Shift ? new(MathF.Round(p.X * 2) / 2, MathF.Round(p.Y * 2) / 2) : p;
+        return grid && !Shift ? Snap(p) : p;
     }
 
     private Hit Pick()
@@ -295,6 +306,8 @@ public sealed partial class Editor(Level level)
         }
         if (Key(KeyboardKey.F)) Frame();
         if (Key(KeyboardKey.G)) grid = !grid;
+        if (Key(KeyboardKey.LeftBracket)) ResizeGrid(finer: true);
+        if (Key(KeyboardKey.RightBracket)) ResizeGrid(finer: false);
         if (Key(KeyboardKey.V)) ChangeTool(Tool.Select);
         if (Key(KeyboardKey.D)) ChangeTool(Tool.Draw);
         if (Key(KeyboardKey.B)) ChangeTool(Tool.Sprite);

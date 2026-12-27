@@ -57,6 +57,12 @@ public sealed partial class Editor
                 Map.Windows.Add(window with { B = id });
                 Map.Windows.Add(window with { A = id });
             }
+            if (Map.DoorAt(edge) is { } door)
+            {
+                Map.Doors.Remove(door);
+                Map.Doors.Add(door with { B = id });
+                Map.Doors.Add(door with { A = id });
+            }
         })) return;
         selected = new(Kind.Vertex, id);
         hover = default;
@@ -90,6 +96,11 @@ public sealed partial class Editor
                 A = w.A == id ? match : w.A,
                 B = w.B == id ? match : w.B
             });
+            Map.Doors = Map.Doors.ConvertAll(d => d with
+            {
+                A = d.A == id ? match : d.A,
+                B = d.B == id ? match : d.B
+            });
             CompactVertices();
         }))
             selected = new(Kind.Vertex, Map.Vertices.IndexOf(point));
@@ -103,6 +114,7 @@ public sealed partial class Editor
         Map.Vertices = used.Select(i => Map.Vertices[i]).ToList();
         foreach (var sector in Map.Sectors) sector.Loop = sector.Loop.ConvertAll(i => ids[i]);
         Map.Windows = Map.Windows.ConvertAll(w => w with { A = ids[w.A], B = ids[w.B] });
+        Map.Doors = Map.Doors.ConvertAll(d => d with { A = ids[d.A], B = ids[d.B] });
     }
 
     private void DeleteSelection()
@@ -116,7 +128,8 @@ public sealed partial class Editor
                     Map.Sprites.RemoveAt(selected.Id);
                     return;
                 case Kind.Edge:
-                    if (Map.Windows.RemoveAll(w => w.Edge == selected.Edge) == 0)
+                    if (Map.Windows.RemoveAll(w => w.Edge == selected.Edge) == 0 &&
+                        Map.Doors.RemoveAll(d => d.Edge == selected.Edge) == 0)
                         throw new InvalidDataException("Select a corner or sector to remove geometry.");
                     return;
                 case Kind.Sector:
@@ -127,6 +140,7 @@ public sealed partial class Editor
                     break;
             }
             Map.Windows.RemoveAll(w => Map.Owners(w.Edge).Count() != 2);
+            Map.Doors.RemoveAll(d => Map.Owners(d.Edge).Count() != 2);
             CompactVertices();
         })) return;
         selected = hover = default;

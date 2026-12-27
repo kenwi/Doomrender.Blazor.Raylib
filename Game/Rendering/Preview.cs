@@ -103,9 +103,9 @@ public sealed class Preview : IDisposable
 
     public void Draw(bool captured, bool lighting)
     {
-        scene!.Draw(Camera,lighting);
+        scene!.Draw(Camera,lighting,playing ? player.Doors : null);
         string look = captured ? "Mouse" : "Click to look";
-        string controls = playing ? "R  Editor    WASD  Move    Shift  Run" : "P  Editor    WASD  Fly    Q/E  Height";
+        string controls = playing ? "R  Editor    WASD  Move    Shift  Run    Space  Open door" : "P  Editor    WASD  Fly    Q/E  Height";
         string hints = $"{controls}    {look} / Arrows  Look    Home  Reset    L  Light {(lighting ? "ON" : "OFF")}";
         R.DrawRectangle(16, R.GetScreenHeight()-48, R.MeasureText(hints,16)+28, 34, new Color(13,19,25,220));
         R.DrawText(hints,30,R.GetScreenHeight()-39,16,Color.RayWhite);

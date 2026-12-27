@@ -7,7 +7,8 @@ internal sealed class WalkSpace
     private const float Radius = .3f, Height = 1.8f;
     internal const float Step = .55f;
     public float Ceiling { get; private set; }
-    private readonly record struct Side(Vector2 A, Vector2 B, int Neighbor);
+    private readonly record struct Side(Vector2 A, Vector2 B, int Neighbor, Vector2 Offset, DoorMotion? Door);
+    public Dictionary<Edge,DoorMotion> Doors { get; }
     private readonly Level map;
     private readonly Side[][] sides;
     private readonly int[] touched;
@@ -17,12 +18,13 @@ internal sealed class WalkSpace
     public WalkSpace(Level map)
     {
         this.map = map;
+        Doors = map.Doors.ToDictionary(d => d.Edge, d => new DoorMotion(map,d));
         touched = new int[map.Sectors.Count];
         var owners = new Dictionary<Edge, (int First, int Second)>();
-        var windows = map.Windows.Select(w => w.Edge).ToHashSet();
+        var frames = map.Windows.ToDictionary(w => w.Edge, w => WindowFrame.Resolve(map,w));
         for (int i = 0; i < map.Sectors.Count; i++)
             foreach (var edge in map.Sectors[i].Edges)
-                if (!windows.Contains(edge) && !owners.TryAdd(edge, (i, -1)))
+                if (!frames.ContainsKey(edge) && !owners.TryAdd(edge, (i, -1)))
                     owners[edge] = (owners[edge].First, i);
 
         sides = map.Sectors.Select((sector, index) => sector.Edges.Select(edge =>
@@ -30,7 +32,9 @@ internal sealed class WalkSpace
             int neighbor = -1;
             if (owners.TryGetValue(edge, out var pair))
                 neighbor = pair.First == index ? pair.Second : pair.First;
-            return new Side(map.Vertices[edge.A], map.Vertices[edge.B], neighbor);
+            var frame = frames.GetValueOrDefault(edge);
+            return new Side(map.Vertices[edge.A], map.Vertices[edge.B], neighbor,
+                ReferenceEquals(frame.Side, sector) ? frame.Offset : default, Doors.GetValueOrDefault(edge));
         }).ToArray()).ToArray();
     }
 
@@ -128,8 +132,17 @@ internal sealed class WalkSpace
                 var ab = side.B - side.A;
                 float t = Math.Clamp(Vector2.Dot(center - side.A, ab) / ab.LengthSquared(), 0, 1);
                 var delta = center - (side.A + ab * t);
+                // Closest point on the solid window footprint, including its ends.
+                if (side.Offset != default)
+                    delta -= side.Offset * Math.Clamp(Vector2.Dot(delta,side.Offset) / side.Offset.LengthSquared(), 0, 1);
+                bool closed = side.Door is { Open: < 1 };
+                if (closed)
+                {
+                    var half = side.Door!.HalfDepth;
+                    delta -= half * Math.Clamp(Vector2.Dot(delta,half) / half.LengthSquared(), -1, 1);
+                }
                 if (delta.LengthSquared() >= Radius * Radius) continue;
-                if (side.Neighbor >= 0)
+                if (!closed && side.Neighbor >= 0)
                 {
                     if (touched.AsSpan(0, count).Contains(side.Neighbor)) continue;
                     var other = map.Sectors[side.Neighbor];

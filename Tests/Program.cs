@@ -63,6 +63,9 @@ void Reject(string name, Action<Level> edit)
 }
 Reject("Empty height interval", m => m.Sectors[0].Ceiling = 0);
 Reject("Inverted window", m => m.Windows[0] = new Window(3,4,3,2));
+Reject("Door on window", m => m.Doors.Add(new Door(3,4)));
+Reject("Door on exterior wall", m => m.Doors.Add(new Door(0,1)));
+Reject("Flat door", m => m.Doors.Add(new Door(5,6) { Depth = 0 }));
 Reject("Missing vertex", m => m.Sectors[0].Loop[1] = 999);
 Reject("Self intersection", m => m.Vertices[1] = new Vector2(-7,8));
 Reject("Duplicate sector", m => m.Sectors.Add(m.Sectors[0]));
@@ -78,6 +81,14 @@ snapshot.Sectors[0].Light = 64;
 snapshot.Sectors[0].Loop.Reverse();
 Check(sample.Sectors[0].Light == 192 && sample.Sectors[0].Loop[0] == 0, "Independent undo snapshot");
 Check(Level.Parse(snapshot.Json()).Sectors[0].Light == 64, "Sector brightness round trip");
+var editor = new Editor(sample);
+Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.5f,-.5f), "Default half-unit grid");
+editor.ResizeGrid(finer:true);
+Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.75f,-.75f), "Quarter-unit grid");
+for (int i = 0; i < 10; i++) editor.ResizeGrid(finer:true);
+Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.625f,-.625f), "Minimum eighth-unit grid");
+for (int i = 0; i < 10; i++) editor.ResizeGrid(finer:false);
+Check(editor.Snap(new(9,-9)) == new Vector2(8,-8) && !editor.Modified, "Maximum grid leaves map unmodified");
 MovementChecks.Run();
 LibraryChecks.Run();
 

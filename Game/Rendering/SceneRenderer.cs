@@ -9,6 +9,7 @@ internal sealed class SceneRenderer : IDisposable
     private readonly record struct Vertex(Vector3 Position, Vector2 UV, Color Original, Color Lit);
     private readonly List<(Mesh Mesh, int Index, Color[] Lit)> batches = [];
     private readonly SectorLighting sectorLighting = new();
+    private readonly DoorRenderer doors = new();
     private bool litColors;
     private static readonly float[] SpriteSizes = [1.35f,1.9f,4f,1.8f,2f,2.6f,2.2f,3.5f,1.9f,2.4f];
     private readonly Material[] materials = new Material[Palette.Materials.Length];
@@ -32,6 +33,7 @@ internal sealed class SceneRenderer : IDisposable
     public void Rebuild(Level map)
     {
         Clear();
+        doors.Rebuild(map);
         var bounds = map.Sectors.Select(room =>
         {
             var corners = room.Loop.Select(i => map.Vertices[i]).ToArray();
@@ -49,6 +51,7 @@ internal sealed class SceneRenderer : IDisposable
         var owners = map.Sectors.SelectMany(s => s.Edges.Select(e => (Edge:e, Room:s)))
             .ToLookup(pair => pair.Edge, pair => pair.Room);
         var windows = map.Windows.ToDictionary(w => w.Edge);
+        var frames = map.Windows.ToDictionary(w => w.Edge, w => WindowFrame.Resolve(map,w));
         foreach (var s in map.Sectors)
         {
             var tint = SectorLighting.Tint(s.Light);
@@ -71,12 +74,36 @@ internal sealed class SceneRenderer : IDisposable
                 var b = loop[k%loop.Length];
                 if (area < 0) (a,b) = (b,a);
                 var neighbor = owners[edge].FirstOrDefault(other => other != s);
-                foreach (var span in WallSpans.For(s,neighbor,windows.GetValueOrDefault(edge)))
-                    Wall(groups[s.WallMaterial],a,b,span,s);
+                var window = windows.GetValueOrDefault(edge);
+                var frame = frames.GetValueOrDefault(edge);
+                var batch = groups[s.WallMaterial];
+                foreach (var span in WallSpans.For(s,neighbor,window))
+                {
+                    if (frame.Depth != 0 && ReferenceEquals(frame.Side,s))
+                        WindowWall(batch,a,b,frame.Offset,span,s,span.Top == window!.Sill,tint);
+                    else Wall(batch,a,b,span,s);
+                }
             }
         }
         for (int i = 0; i < groups.Length; i++)
             if (groups[i].Count > 0) batches.Add((Upload(groups[i]),i,groups[i].Select(v => v.Lit).ToArray()));
+    }
+
+    private static void WindowWall(List<Vertex> batch, Vector2 a, Vector2 b, Vector2 offset,
+        WallSpan span, Sector sector, bool sill, Color tint)
+    {
+        var c = b + offset;
+        var d = a + offset;
+        Wall(batch,d,c,span,sector);
+        Wall(batch,a,d,span,sector);
+        Wall(batch,c,b,span,sector);
+
+        // The sill faces up, the underside of the lintel faces down.
+        float height = sill ? span.Top : span.Bottom;
+        var shade = sill ? new Color(177,174,183,255) : new Color(120,129,149,255);
+        Vertex Cap(Vector2 p) => new(At(p,height),p/2,shade,tint);
+        if (sill) batch.AddRange([Cap(a),Cap(d),Cap(c),Cap(a),Cap(c),Cap(b)]);
+        else batch.AddRange([Cap(a),Cap(b),Cap(c),Cap(a),Cap(c),Cap(d)]);
     }
 
     private static void Wall(List<Vertex> batch, Vector2 a, Vector2 b, WallSpan span, Sector sector)
@@ -123,7 +150,7 @@ internal sealed class SceneRenderer : IDisposable
         litColors = lighting;
     }
 
-    public void Draw(Camera3D camera, bool lighting = false)
+    public void Draw(Camera3D camera, bool lighting = false, IReadOnlyDictionary<Edge,DoorMotion>? motion = null)
     {
         lighting = lighting && sectorLighting.EnsureLoaded(materials[0].Shader);
         SetColors(lighting);
@@ -140,6 +167,7 @@ internal sealed class SceneRenderer : IDisposable
         }
         var right = Vector3.Normalize(Vector3.Cross(camera.Target-camera.Position,camera.Up));
         if (lighting) R.BeginShaderMode(sectorLighting.Shader);
+        doors.Draw(motion,lighting);
         foreach (var (sprite,tint) in sprites.OrderByDescending(s =>
             Vector3.DistanceSquared(camera.Position,At(s.Sprite.Position,s.Sprite.Elevation))))
         {
@@ -164,6 +192,7 @@ internal sealed class SceneRenderer : IDisposable
     public void Dispose()
     {
         Clear();
+        doors.Dispose();
         sectorLighting.Dispose();
         foreach (var material in materials) R.UnloadMaterial(material);
         foreach (var texture in images) R.UnloadTexture(texture);

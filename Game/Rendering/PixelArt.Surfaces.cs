@@ -4,6 +4,21 @@ namespace Doomrender;
 
 internal static partial class PixelArt
 {
+    public static Texture2D DoorPanel() => Paint((x,y) =>
+    {
+        int edge = Math.Min(x,63-x);
+        int wear = (x*37+y*19+x*y)%17-8;
+        if (y >= 61 || edge == 0) return Shade(0x17191b,wear);
+        if (y >= 52) return Shade((x+y/2)%12 < 6 ? 0xffb62b : 0x202326,wear);
+        if (edge is 2 or 6 || y is 47 or 50) return Shade(0xb5bab5,wear);
+        if (edge < 7 || y > 47) return Shade(0x393e43,wear);
+        if (edge > 26 && y is >= 34 and <= 39) return Shade(0xff4929,wear);
+        if (edge > 23 && y is >= 29 and <= 44) return Shade(0x24282a,wear);
+        int bevel = Math.Min(edge-8,Math.Min(44-y,edge+32-y));
+        return Shade(0x737f82,wear + (bevel switch { 0 => -55, 1 => 30, < 0 => -24,
+            _ => (edge%6 == 0 ? -20 : 0) - y/4 }));
+    });
+
     private static Color IndustrialSurface(int index, int x, int y, int grain)
     {
         int u = x%32, v = y%32;
@@ -86,6 +101,30 @@ internal static partial class PixelArt
                 if (v is 24 or 25 && u is > 19 and < 28 && u%2 == 1)
                     return Shade(0x969a99,grain/3);
                 return Shade(0xe4e2d4,grain/3+bevel+6-v/3);
+            case 14: // Ribbed olive plating with recessed horizontal rails.
+                if (b < 4) return Shade(b switch { 0 => 0x131611, 1 => 0x35362c,
+                    2 => 0x73705b, _ => 0x24261f },grain/2);
+                if (a < 2) return Shade(a == 0 ? 0x20231c : 0x7c795e,grain);
+                return Shade(0x545639,grain/2 + Waves(x,y)/3 - (u%4 == 0 ? 12 : 0) - v/3);
+            case 15: // Worn brown deck plates with clipped corners.
+                int seam = Math.Min(rim,a+b-6);
+                if (seam < 0) return Shade(0x573c28,grain);
+                return Shade(0x986744,grain+Waves(x,y)/3+
+                    (seam == 0 ? -35 : seam == 1 ? 14 : 0));
+            case 16:
+                return Shade(rim == 0 ? 0x151735 : 0x242882,grain/2+bevel/3+
+                    (v%4 == 0 ? -7 : 0));
+            case 17: // Status lights, CRT scanlines and vent slots.
+                if (rim < 3 || bolt) return Shade(0x53504b,grain+bevel);
+                if (v < 19 && a > 4)
+                {
+                    int trace = 11 + Waves(x,y/8)/4;
+                    if (v == trace) return Shade(0x96f5ac,grain);
+                    return Shade(v%2 == 0 ? 0x112629 : 0x1a4042,grain/3);
+                }
+                if (v is 22 or 23 && u%4 < 2)
+                    return Shade(u < 12 ? 0xf55222 : 0xf7cb65,grain);
+                return Shade(v is 26 or 28 ? 0x65615b : 0x211f1c,grain);
             default: throw new ArgumentOutOfRangeException(nameof(index));
         }
     }

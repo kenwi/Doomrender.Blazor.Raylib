@@ -9,13 +9,19 @@ public sealed class DesktopCheck : GameBase
 {
     private readonly StudioGame studio = new();
     private SceneRenderer? showcase;
+    private Dictionary<Edge,DoorMotion>? doors;
     private static readonly (string Name, System.Numerics.Vector3 Eye, System.Numerics.Vector3 Target)[] Views =
     [
         ("forge", new(37,3.7f,0), new(44,.5f,-4)),
         ("cathedral", new(44,1.6f,32), new(44,3,61)),
         ("grotto", new(-44,1.6f,-32), new(-46,2,-52)),
         ("breach", new(82,1,8), new(74,-1,21)),
-        ("lab", new(-12,1.6f,-44), new(-2,2,-48))
+        ("lab", new(-12,1.6f,-44), new(-2,2,-48)),
+        ("hangar-causeway", new(-2,5,54), new(9,0,54)),
+        ("hangar-start", new(0,1.6f,0), new(8,1.6f,0)),
+        ("hangar-window", new(9,1.65f,7.5f), new(10.5f,1,9)),
+        ("door-closed", new(27.4f,1.6f,10.75f), new(28.5f,1.4f,14)),
+        ("door-opening", new(27.4f,1.6f,10.75f), new(28.5f,1.4f,14))
     ];
     private int frame;
     private static readonly string Output = Path.GetFullPath("artifacts");
@@ -83,6 +89,11 @@ public sealed class DesktopCheck : GameBase
                 showcase = new SceneRenderer();
                 showcase.Rebuild(Level.Parse(File.ReadAllText("assets/Maps/CinderMeridian.json")));
                 break;
+            case 115:
+                var hangar = Level.Parse(File.ReadAllText("assets/Maps/E1M1Hangar.json"));
+                showcase!.Rebuild(hangar);
+                doors = new WalkSpace(hangar).Doors;
+                break;
         }
         if (frame >= 109+Views.Length) Context.Runtime.RequestQuit();
         if (frame >= 110) return;
@@ -94,10 +105,16 @@ public sealed class DesktopCheck : GameBase
         if (showcase != null)
         {
             var (name,eye,target) = Views[frame-110];
+            if (name == "door-opening")
+            {
+                System.Numerics.Vector2 position = new(28.5f,13.1f);
+                DoorMotion.Use(doors!.Values,position,System.Numerics.Vector2.UnitY);
+                foreach (var door in doors.Values) door.Advance(position,.125f);
+            }
             var texture = R.LoadRenderTexture(1280,720);
             R.BeginDrawing();
             R.BeginTextureMode(texture);
-            showcase.Draw(new Camera3D(eye,target,System.Numerics.Vector3.UnitY,72,CameraProjection.Perspective),true);
+            showcase.Draw(new Camera3D(eye,target,System.Numerics.Vector3.UnitY,72,CameraProjection.Perspective),true,doors);
             R.EndTextureMode();
             R.DrawTexturePro(texture.Texture,new Rectangle(0,0,1280,-720),
                 new Rectangle(0,0,R.GetScreenWidth(),R.GetScreenHeight()),default,0,Color.White);

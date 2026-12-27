@@ -15,6 +15,7 @@ public sealed class Player
     private const float CommandSpeed = 35f / (3 * 32);
     private const float StepResponse = 34f;
     private WalkSpace? space;
+    internal IReadOnlyDictionary<Edge,DoorMotion>? Doors => space?.Doors;
     private Vector2 position, velocity;
     private float feet, verticalSpeed, yaw, pitch;
     private float eyeOffset, eyeVelocity;
@@ -52,15 +53,16 @@ public sealed class Player
         Vector2 move = new(Key(KeyboardKey.W) - Key(KeyboardKey.S), Key(KeyboardKey.D) - Key(KeyboardKey.A));
         Vector2 turn = new(Key(KeyboardKey.Right) - Key(KeyboardKey.Left), Key(KeyboardKey.Down) - Key(KeyboardKey.Up));
         Advance(dt, move, Key(KeyboardKey.LeftShift) + Key(KeyboardKey.RightShift) > 0,
-            mouseDelta * .0025f + turn * (dt * 1.8f));
+            mouseDelta * .0025f + turn * (dt * 1.8f), R.IsKeyPressed(KeyboardKey.Space));
     }
 
-    internal void Advance(float dt, Vector2 move, bool run = false, Vector2 look = default)
+    internal void Advance(float dt, Vector2 move, bool run = false, Vector2 look = default, bool use = false)
     {
         if (space == null) return;
         yaw += look.X;
         pitch = Math.Clamp(pitch - look.Y, -1.52f, 1.52f);
         Vector2 forward = new(MathF.Cos(yaw), MathF.Sin(yaw));
+        if (use) DoorMotion.Use(space.Doors.Values, position, forward);
         // Independent forward and lateral thrust preserves the classic diagonal speed boost.
         var right = new Vector2(-forward.Y, forward.X);
         var target = (forward * (move.X * (run ? 50 : 25)) +
@@ -77,6 +79,7 @@ public sealed class Player
         float decay = MathF.Exp(-StepResponse * h);
         for (int i = 0; i < steps; i++)
         {
+            foreach (var door in space.Doors.Values) door.Advance(position,h);
             if (grounded)
             {
                 velocity += (target - velocity) * (Vector2.Dot(velocity, target) < 0 || move == default ? brake : drive);

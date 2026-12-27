@@ -108,12 +108,53 @@ public static class MovementChecks
         Move(60);
         Check(Eye().X < 4, "Source headroom blocks step");
 
+        var doorway = Rooms();
+        doorway.Doors.Add(new Door(1,2) { Depth = 1 });
+        var saved = Level.Parse(doorway.Copy().Json());
+        Start(saved);
+        var motion = player.Doors![new Edge(1,2)];
+        Check(saved.Doors.Single().Depth == 1 && motion.Open == 0, "Door depth persists, motion starts closed");
+        player.Advance(.1f,default,use:true);
+        Check(motion.Open == 0, "Space cannot open a distant door");
+        Move(12, true);
+        Check(motion.Open == 0, "Walking into a door does not activate it");
+        player.Advance(.1f,default,look:new(MathF.PI,0),use:true);
+        Check(motion.Open == 0, "Space ignores a door behind the player");
+        player.Advance(.125f,default,look:new(-MathF.PI,0),use:true);
+        Check(motion.Open is > 0 and < 1 && Eye().X is > 3.19f and < 3.21f,
+            "Opening panels block a runner at the front face");
+        Move(24, true);
+        Check(motion.Open == 1 && Eye().X > 4.5f, "Pass through the fully retracted door");
+        for (int i = 0; i < 180; i++) motion.Advance(new(4,2),1f/60);
+        Check(motion.Open == 1, "Door remains open inside the threshold");
+        for (int i = 0; i < 120; i++) motion.Advance(new(12,2),1f/60);
+        Check(motion.Open == 0, "Door closes after departure");
+        DoorMotion.Use(player.Doors.Values,new(5,2),-Vector2.UnitX);
+        motion.Advance(new(5,2),.125f);
+        Check(motion.Open == .5f, "Door responds from either side");
+
         var window = Rooms();
         window.Windows.Add(new Window(1, 2, 0, 4));
         Start(window);
         Move(60, true, 1);
         Check(Eye().X is > 3.68f and < 3.71f && Eye().Z > 3.68f, "Full-height window remains solid");
+        window.Windows[0] = new Window(1,2,1,3) { Depth = -.75f };
+        Start(Level.Parse(window.Json()));
+        Move(30, true);
+        Check(Eye().X is > 2.94f and < 2.96f, "Negative window depth moves collision into the first room");
+        window.Sectors[1].Loop.Reverse();
+        window.Windows[0] = new Window(2,1,1,3) { Depth = .5f };
+        Check(WindowFrame.Resolve(window,window.Windows[0]).Offset == new Vector2(.5f,0),
+            "Positive depth follows second room despite reversed edge and winding");
+        window.Windows[0] = window.Windows[0] with { Depth = 0 };
+        Check(Level.Parse(window.Json()).Windows[0].Depth == 0, "Explicit flat window survives save");
+        window.Windows[0] = window.Windows[0] with { Depth = null };
+        Check(WindowFrame.Resolve(window,window.Windows[0]).Depth == .25f, "Default window has depth");
+        window.Vertices[4] = new(4.875f,0);
+        window.Vertices[5] = new(4.875f,4);
         window.Vertices = window.Vertices.Select(p => new Vector2(-p.Y, p.X)).ToList();
+        Check(WindowFrame.Resolve(window,window.Windows[0]).Offset == new Vector2(0,.875f),
+            "Automatic depth aligns with a narrow exterior wall");
         Start(window);
         Check(player.Camera.Target.Z > Eye().Z + .99f, "Face first window");
 

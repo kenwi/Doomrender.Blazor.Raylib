@@ -81,10 +81,10 @@ public static class Geometry
         static bool Bounded(float f) => Math.Abs(f) <= 10000;
         static bool Valid(Vector2 v) => Bounded(v.X) && Bounded(v.Y);
         if (map.Version != 1 || map.Vertices == null || map.Sectors == null ||
-            map.Windows == null || map.Sprites == null)
+            map.Windows == null || map.Doors == null || map.Sprites == null)
             throw new InvalidDataException("Unsupported or incomplete map");
         Require(map.Vertices.Count <= 4096 && map.Sectors.Count <= 1024 &&
-            map.Sprites.Count <= 4096 && map.Windows.Count <= 4096, "Map too large");
+            map.Sprites.Count <= 4096 && map.Windows.Count + map.Doors.Count <= 4096, "Map too large");
         Require(map.Vertices.All(Valid), "Invalid coordinates");
         var used = new Dictionary<Vector2,int>();
         var edges = new Dictionary<Edge,int>();
@@ -160,6 +160,16 @@ public static class Geometry
                 throw new InvalidDataException("A window needs one shared edge");
             Require(w.Sill < w.Lintel && map.Owners(w.Edge).All(s =>
                 w.Sill >= s.Floor && w.Lintel <= s.Ceiling), "Window must fit both sectors");
+            Require(w.Depth is null or >= -8 and <= 8, "Window depth must be between -8 and 8");
+        }
+        foreach (var door in map.Doors)
+        {
+            if (door == null || !seen.Add(door.Edge) || edges.GetValueOrDefault(door.Edge) != 2)
+                throw new InvalidDataException("A door needs a shared edge without a window or door");
+            Require(door.Depth is >= .125f and <= 2, "Door depth must be between 0.125 and 2");
+            var rooms = map.Owners(door.Edge).ToArray();
+            Require(rooms.Min(s => s.Ceiling) - rooms.Max(s => s.Floor) >= 1.8f,
+                "Door needs standing clearance");
         }
         foreach (var sprite in map.Sprites)
             Require(sprite != null && Valid(sprite.Position) && Bounded(sprite.Elevation) &&

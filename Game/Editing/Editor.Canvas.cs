@@ -8,7 +8,9 @@ public sealed partial class Editor
 {
     private int canvasRevision = -1;
     private readonly List<(Vector2 A, Vector2 B, Vector2 C)[]> fills = [];
-    private readonly HashSet<Edge> windows = [];
+    private readonly Dictionary<Edge,WindowFrame> windows = [];
+    private static readonly Color DoorColor = new(255,104,119,255);
+    private readonly Dictionary<Edge,Vector2> doors = [];
     private readonly Dictionary<Edge,int> edges = [];
 
     private void CacheGeometry()
@@ -16,8 +18,10 @@ public sealed partial class Editor
         if (canvasRevision == Revision) return;
         fills.Clear();
         windows.Clear();
+        doors.Clear();
+        foreach (var door in Map.Doors) doors.Add(door.Edge,door.HalfDepth(Map));
         edges.Clear();
-        foreach (var window in Map.Windows) windows.Add(window.Edge);
+        foreach (var window in Map.Windows) windows.Add(window.Edge, WindowFrame.Resolve(Map,window));
         foreach (var sector in Map.Sectors)
         {
             fills.Add(Geometry.Triangles(Map,sector).ToArray());
@@ -42,12 +46,25 @@ public sealed partial class Editor
             var b = Screen(Map.Vertices[edge.B]);
             var hit = new Hit(Kind.Edge, Edge: edge);
             var color = count == 2 ? Aqua : Muted;
-            if (windows.Contains(edge))
+            if (doors.TryGetValue(edge, out var halfDepth))
             {
-                var normal = Vector2.Normalize(new Vector2(a.Y - b.Y, b.X - a.X)) * 3;
-                R.DrawLineEx(a + normal, b + normal, 2, Amber);
-                R.DrawLineEx(a - normal, b - normal, 2, Amber);
-                color = Ink;
+                var offset = halfDepth * zoom;
+                R.DrawLineEx(a + offset, b + offset, 2, DoorColor);
+                R.DrawLineEx(a - offset, b - offset, 2, DoorColor);
+                R.DrawLineEx(a - offset, a + offset, 2, DoorColor);
+                R.DrawLineEx(b - offset, b + offset, 2, DoorColor);
+                color = DoorColor;
+            }
+            if (windows.TryGetValue(edge, out var frame))
+            {
+                var offset = frame.Offset * zoom;
+                R.DrawLineEx(a + offset, b + offset, 2, Amber);
+                if (offset.LengthSquared() > 1)
+                {
+                    R.DrawLineEx(a, a + offset, 2, Amber);
+                    R.DrawLineEx(b, b + offset, 2, Amber);
+                }
+                color = Amber;
             }
             R.DrawLineEx(a, b, selected == hit || hover == hit ? 4 : zoom < 9 ? 1 : 2,
                 selected == hit ? Amber : hover == hit ? Text : color);
@@ -98,7 +115,7 @@ public sealed partial class Editor
 
     private void DrawGrid()
     {
-        float spacing = zoom / 2;
+        float spacing = zoom * gridSize;
         while (spacing < 10) spacing *= 2;
         var zero = Screen(Vector2.Zero);
         Color Tone(int index) => index == 0 ? new Color(124, 156, 176, 88) :

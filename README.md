@@ -31,13 +31,26 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
 - Hover an edge and press **I** to split it at the pointer, or select it for a midpoint split.
   Split twice to define the width of a window. Select the middle shared segment,
   add a window and adjust its sill and lintel. Both heights must fit both rooms.
-  Shared segments without a window open wherever the rooms overlap vertically.
+  **Auto depth** extends the sill and lintel to a parallel wall within 2 units,
+  otherwise 0.25 units toward the sky sector or the second sector. Adjust
+  **Depth** in 0.125-unit steps: positive extends into the second sector in
+  map order, negative into the first, and zero is flat. The amber outline
+  shows the footprint. **Reset to auto depth** restores automatic alignment.
+  Unmarked shared segments open wherever the rooms overlap vertically.
+- Select a shared segment and choose **Add door**. The pink outline shows
+  the door centered on the edge. **Depth** sets its total thickness from
+  0.125 to 2 units (default 0.5). Split the edge first to set the width.
+  In Play, stand within 0.8 units of either face, look toward the door and
+  press **Space**. The panels close automatically once the doorway is clear
+  and at least 2.5 seconds have elapsed since activation.
 - **B** places a sprite. Choose an image, click to place, then adjust its elevation
   (absolute base height), horizontal and vertical image offsets (world units).
   Drag the marker to move the anchor. Positive offsets shift the image right and up.
 - Wheel zooms at the pointer. Pan with the arrows (Shift for faster scrolling),
   middle drag or Space + left drag. **F** fits the map.
-  **G** toggles half-unit snapping. Hold Shift for free placement.
+  Press **[** for a finer grid or **]** for a coarser grid, or use the **- / +**
+  buttons at the bottom left. Snap sizes range from 0.125 to 8 units (default
+  0.5). **G** or the size label toggles snapping. Hold Shift for free placement.
 - Delete removes the selection. Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes.
 
 ## Play, split view and lighting
@@ -82,6 +95,21 @@ to exchange files. The browser uses a file picker and downloads. Desktop uses
 `$XDG_DATA_HOME/Doomrender/map.json`, including for pre-library saves.
 `DOOMRENDER_MAP_PATH` overrides that exchange file; the library uses a sibling
 `Maps` folder. Export replaces the exchange file, not the named saves.
+
+### Exploring E1M1 - Hangar
+
+Press **M**, choose **E1M1 - Hangar**, then press **R**. Turn left for the
+raised lookout or follow the passage ahead through the computer room to the
+zigzag causeway. Use **Space** up close to open doors. The slime is decorative and the
+exit console is a landmark. This adaptation uses estimated heights and lighting.
+Run `python Tools/e1m1.py` to regenerate the map.
+
+### Exploring Hangar Nine
+
+Press **M**, choose **Hangar Nine**, then press **R**. From the turbine hall,
+climb the north stairs to the control room or follow the runway east to the
+open apron. The sunken fuel depot loops back to arrivals. To regenerate the
+bundled map from the project root, run `python Tools/hangar.py`.
 
 ### Exploring Cinder Meridian
 

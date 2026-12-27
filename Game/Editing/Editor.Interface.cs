@@ -65,6 +65,15 @@ public sealed partial class Editor
         if (Button(Width - 88, 14, 78, "R Play", true)) PlayRequested = true;
         if (!draw && mouse.Y < Header) return;
 
+        int bottom = Height - Footer;
+        if (draw) R.DrawRectangle(0, bottom, Width, Footer, Surface);
+        if (Button(8, bottom + 3, 30, "-", enabled: gridSize > MinGrid)) ResizeGrid(finer: true);
+        bool snapping = grid && !Shift;
+        if (Button(42, bottom + 3, 116, $"{(snapping ? "SNAP" : "FREE")}  {gridSize:0.###}", snapping))
+            grid = !grid;
+        if (Button(162, bottom + 3, 30, "+", enabled: gridSize < MaxGrid)) ResizeGrid(finer: false);
+        if (!draw && mouse.Y >= bottom) return;
+
         int x = CanvasWidth + 18, y = Header + 86;
         const int span = Panel - 36;
         void Note(string note, bool highlight = false)
@@ -148,16 +157,35 @@ public sealed partial class Editor
                 ActionRow("Split at midpoint", () => SplitEdge(edge, (a + b) / 2));
                 Note("Hover + I to split anywhere.");
                 y += 12;
-                if (!shared) Note("Windows need a shared edge.");
+                if (!shared) Note("Doors and windows need a join.");
+                else if (Map.DoorAt(edge) is { } door)
+                {
+                    int index = Map.Doors.IndexOf(door);
+                    Note("SPLIT DOOR", true);
+                    Step("Depth", $"{door.Depth:0.###}", d =>
+                        Edit(() => Map.Doors[index] = door with { Depth = door.Depth + d * .125f }));
+                    Note("Stand close and press Space.");
+                    ActionRow("Remove door", DeleteSelection);
+                }
                 else if (Map.Opening(edge) is { } w)
                 {
                     int index = Map.Windows.IndexOf(w);
                     Note("WINDOW", true);
                     Number("Sill", w.Sill, v => Map.Windows[index] = w with { Sill = v }, .1f);
                     Number("Lintel", w.Lintel, v => Map.Windows[index] = w with { Lintel = v }, .1f);
+                    float depth = WindowFrame.Resolve(Map,w).Depth;
+                    Step("Depth", $"{depth:+0.###;-0.###;0}", d =>
+                        Edit(() => Map.Windows[index] = w with { Depth = depth + d * .125f }));
+                    ActionRow(w.Depth == null ? "Auto depth: ON" : "Reset to auto depth",
+                        () => { if (w.Depth != null) Edit(() => Map.Windows[index] = w with { Depth = null }); },
+                        w.Depth == null);
                     ActionRow("Remove window", DeleteSelection);
                 }
-                else ActionRow("Add window", () => ToggleWindow(edge), true);
+                else
+                {
+                    ActionRow("Add window", () => ToggleWindow(edge), true);
+                    ActionRow("Add door", () => Edit(() => Map.Doors.Add(new Door(edge.A,edge.B))));
+                }
                 break;
             case Kind.Vertex:
                 var p = Map.Vertices[selected.Id];
@@ -181,13 +209,13 @@ public sealed partial class Editor
                 y += 18;
                 Note("SELECT TO EDIT", true);
                 Note("Interior   /   heights, surfaces");
-                Note("Edge       /   split, window");
+                Note("Edge       /   split, window, door");
                 Note("Corner    /   drag to reshape");
                 Note("Sprite     /   image, offsets");
                 y += 14;
                 Note("LINE KEY", true);
                 if (draw)
-                    foreach (var (color, name) in new[] { (Muted, "Wall"), (Aqua, "Shared"), (Amber, "Window") })
+                    foreach (var (color, name) in new[] { (Muted, "Wall"), (Aqua, "Shared"), (Amber, "Window"), (DoorColor, "Door") })
                     {
                         R.DrawRectangle(x, y + 6, 30, 3, color);
                         Label(name, x + 42, y, Text, 15);
@@ -196,22 +224,19 @@ public sealed partial class Editor
                 break;
         }
         if (!draw) return;
-        int bottom = Height - Footer;
         R.DrawRectangle(x, bottom - 98, span, 1, Line);
         Label("NAVIGATION", x, bottom - 82, Amber, 14);
         Label("Wheel   Zoom     MMB   Pan", x, bottom - 56, Text, 15);
         Label("Shift   Free     Esc   Cancel", x, bottom - 32, Text, 15);
-        R.DrawRectangle(0, bottom, Width, Footer, Raised);
-        Label(grid && !Shift ? "SNAP  0.5" : "FREE", 18, bottom + 11, Amber);
         var pos = Target();
-        Label(InCanvas ? $"X {pos.X:0.##}    Y {pos.Y:0.##}" : "MAP", 130, bottom + 11, Text);
+        Label(InCanvas ? $"X {pos.X:0.###}    Y {pos.Y:0.###}" : "MAP", 204, bottom + 11, Text, 15);
         string hint = dragging ? "Release to apply   /   Right click to cancel" : tool switch
         {
             Tool.Draw => "Enter   Close     Backspace   Remove last     Esc   Cancel",
             Tool.Sprite => "Click   Place sprite     Esc   Cancel",
             _ => "Drag   Vertex or sprite     I   Split edge     Del   Remove"
         };
-        Label(Split ? "Tab   Split      Arrows   Pan" : hint, 350, bottom + 11, Muted);
+        Label(Split ? "Tab   Split      Arrows   Pan" : hint, 404, bottom + 11, Muted);
         Label(Split ? "Hover 3D   WASD / QE    Right drag   Look    Home   Reset" :
             "M   Maps     F2   Next map", Split ? CanvasWidth + Panel - 24 : x, bottom + 11, Text, 15);
     }

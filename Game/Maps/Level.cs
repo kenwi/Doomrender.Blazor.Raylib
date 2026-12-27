@@ -10,6 +10,7 @@ public sealed class Level
     [JsonRequired] public List<Vector2> Vertices { get; set; } = [];
     [JsonRequired] public List<Sector> Sectors { get; set; } = [];
     public List<Window> Windows { get; set; } = [];
+    public List<Door> Doors { get; set; } = [];
     public List<Sprite> Sprites { get; set; } = [];
 
     public string Json() => JsonSerializer.Serialize(this, MapJson.Default.Level);
@@ -19,6 +20,7 @@ public sealed class Level
         Vertices = [.. Vertices],
         Sectors = Sectors.Select(s => s with { Loop = [.. s.Loop] }).ToList(),
         Windows = [.. Windows],
+        Doors = [.. Doors],
         Sprites = Sprites.Select(s => s with { }).ToList()
     };
     public static Level Parse(string text)
@@ -31,6 +33,7 @@ public sealed class Level
 
     public IEnumerable<Sector> Owners(Edge edge) => Sectors.Where(s => s.Edges.Contains(edge));
     public Window? Opening(Edge edge) => Windows.Find(w => w.Edge == edge);
+    public Door? DoorAt(Edge edge) => Doors.Find(d => d.Edge == edge);
 }
 
 public readonly record struct Edge
@@ -56,7 +59,22 @@ public sealed record Sector
 
 public sealed record Window(int A, int B, float Sill, float Lintel)
 {
+    // Null follows nearby walls. Zero deliberately keeps the opening flat.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? Depth { get; init; }
     [JsonIgnore] public Edge Edge => new(A,B);
+}
+
+public sealed record Door(int A, int B)
+{
+    public float Depth { get; init; } = .5f;
+    [JsonIgnore] public Edge Edge => new(A,B);
+
+    public Vector2 HalfDepth(Level map)
+    {
+        var along = Vector2.Normalize(map.Vertices[B] - map.Vertices[A]);
+        return new Vector2(-along.Y,along.X) * (Depth / 2);
+    }
 }
 
 public sealed record Sprite
