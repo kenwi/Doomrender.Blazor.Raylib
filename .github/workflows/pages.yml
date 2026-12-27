@@ -1,0 +1,88 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Check out Doomrender
+        uses: actions/checkout@v4
+        with:
+          path: Doomrender.Blazor.Raylib
+
+      - name: Check out Rayforge
+        uses: actions/checkout@v4
+        with:
+          repository: kenwi/Rayforge
+          path: Rayforge
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install wasm-tools
+        run: dotnet workload install wasm-tools
+
+      - name: Pack Rayforge
+        working-directory: Rayforge
+        run: ./scripts/pack.sh
+
+      - name: Publish the web host
+        working-directory: Doomrender.Blazor.Raylib
+        run: dotnet publish Web/Web.csproj -c Release -o artifacts/web
+
+      - name: Prepare the Pages artifact
+        run: |
+          set -euo pipefail
+          site=artifacts/site
+          mkdir -p "$site"
+          cp -a Doomrender.Blazor.Raylib/artifacts/web/wwwroot/. "$site/"
+          touch "$site/.nojekyll"
+
+          # GitHub Pages has no SPA fallback. Send unknown paths back to the app root.
+          cat >"$site/404.html" <<EOF
+          <!doctype html>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Doomrender</title>
+          <meta http-equiv="refresh" content="0; url=/${{ github.event.repository.name }}/">
+          <script>location.replace('/${{ github.event.repository.name }}/');</script>
+          <p><a href="/${{ github.event.repository.name }}/">Open Doomrender</a></p>
+          EOF
+
+          test -s "$site/index.html"
+          test -f "$site/.nojekyll"
+          test -f "$site/assets/rayforge.assets.json"
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: artifacts/site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -19,6 +19,9 @@ dotnet run --project Web --urls http://127.0.0.1:5276
 Open the printed URL in a WebGL-capable browser. Click the canvas for keyboard focus.
 Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen.
 
+The published web build is at https://kenwi.github.io/Doomrender.Blazor.Raylib/.
+Pushes to `main` deploy it through the Pages workflow.
+
 ## Edit
 
 - **New** opens a blank map without closing your current work. F2 cycles between open maps.
