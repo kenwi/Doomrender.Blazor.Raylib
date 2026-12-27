@@ -1,0 +1,150 @@
+using System.Numerics;
+
+namespace Doomrender;
+
+internal sealed class WalkSpace
+{
+    private const float Radius = .3f, Height = 1.8f, Step = .55f;
+    private readonly record struct Side(Vector2 A, Vector2 B, int Neighbor);
+    private readonly Level map;
+    private readonly Side[][] sides;
+    private readonly int[] touched;
+    private int room;
+    private float support;
+
+    public WalkSpace(Level map)
+    {
+        this.map = map;
+        touched = new int[map.Sectors.Count];
+        var owners = new Dictionary<Edge, (int First, int Second)>();
+        var windows = map.Windows.Select(w => w.Edge).ToHashSet();
+        for (int i = 0; i < map.Sectors.Count; i++)
+            foreach (var edge in map.Sectors[i].Edges)
+                if (!windows.Contains(edge) && !owners.TryAdd(edge, (i, -1)))
+                    owners[edge] = (owners[edge].First, i);
+
+        sides = map.Sectors.Select((sector, index) => sector.Edges.Select(edge =>
+        {
+            int neighbor = -1;
+            if (owners.TryGetValue(edge, out var pair))
+                neighbor = pair.First == index ? pair.Second : pair.First;
+            return new Side(map.Vertices[edge.A], map.Vertices[edge.B], neighbor);
+        }).ToArray()).ToArray();
+    }
+
+    private static float Roof(Sector sector) => sector.Sky ? float.PositiveInfinity : sector.Ceiling;
+
+    public bool Start(out Vector2 point, out float feet, out float yaw)
+    {
+        point = default;
+        feet = yaw = 0;
+        for (room = 0; room < map.Sectors.Count; room++)
+        {
+            var sector = map.Sectors[room];
+            if (Roof(sector) < sector.Floor + Height) continue;
+            foreach (var candidate in Starts(sector))
+            {
+                if (!Geometry.Contains(map, sector, candidate) ||
+                    !Fits(candidate, sector.Floor, 0, out support, out _, out _, out _)) continue;
+                point = candidate;
+                feet = support;
+                var window = map.Windows.FirstOrDefault(w => sector.Edges.Contains(w.Edge));
+                if (window != null)
+                {
+                    var aim = (map.Vertices[window.A] + map.Vertices[window.B]) / 2 - point;
+                    yaw = MathF.Atan2(aim.Y, aim.X);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private IEnumerable<Vector2> Starts(Sector sector)
+    {
+        yield return sector.Loop.Aggregate(Vector2.Zero, (p, i) => p + map.Vertices[i]) / sector.Loop.Count;
+        // Triangle incenters favor clearance, even in concave rooms.
+        foreach (var (a,b,c) in Geometry.Triangles(map, sector))
+        {
+            float x = Vector2.Distance(b,c), y = Vector2.Distance(a,c), z = Vector2.Distance(a,b);
+            yield return (a*x + b*y + c*z) / (x+y+z);
+            yield return (a+b+c) / 3;
+        }
+        foreach (var side in sides[room])
+        {
+            var d = Vector2.Normalize(side.B - side.A);
+            var offset = new Vector2(-d.Y, d.X) * (Radius + .001f);
+            yield return (side.A + side.B) / 2 + offset;
+            yield return (side.A + side.B) / 2 - offset;
+        }
+    }
+
+    public float Move(ref Vector2 position, ref Vector2 velocity, float feet, bool grounded, float dt)
+    {
+        if (velocity == default) return support;
+        var next = position + velocity * dt;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            if (Fits(next, feet, grounded ? Step : 0, out float floor,
+                out int count, out var normal, out float depth))
+            {
+                position = next;
+                support = floor;
+                // Exactly on a shared edge, keep the last known interior.
+                for (int i = 1; i < count; i++)
+                    if (Geometry.Contains(map, map.Sectors[touched[i]], next))
+                    {
+                        room = touched[i];
+                        break;
+                    }
+                return support;
+            }
+            next += normal * (depth + .0001f);
+            velocity -= normal * Math.Min(0, Vector2.Dot(velocity, normal));
+        }
+        velocity = default;
+        return support;
+    }
+
+    // Flood only across edges touched by the cylinder. All overlapping rooms
+    // must fit the same vertical span, including both sides of a raised step.
+    private bool Fits(Vector2 center, float feet, float rise, out float floor,
+        out int count, out Vector2 normal, out float depth)
+    {
+        normal = default;
+        depth = 0;
+        touched[0] = room;
+        count = 1;
+        floor = map.Sectors[room].Floor;
+        float roof = Roof(map.Sectors[room]);
+        for (int i = 0; i < count; i++)
+        {
+            foreach (var side in sides[touched[i]])
+            {
+                var ab = side.B - side.A;
+                float t = Math.Clamp(Vector2.Dot(center - side.A, ab) / ab.LengthSquared(), 0, 1);
+                var delta = center - (side.A + ab * t);
+                if (delta.LengthSquared() >= Radius * Radius) continue;
+                if (side.Neighbor >= 0)
+                {
+                    if (touched.AsSpan(0, count).Contains(side.Neighbor)) continue;
+                    var other = map.Sectors[side.Neighbor];
+                    float bottom = Math.Max(floor, other.Floor);
+                    float top = Math.Min(roof, Roof(other));
+                    if (bottom <= feet + rise && Math.Max(feet, bottom) + Height <= top)
+                    {
+                        floor = bottom;
+                        roof = top;
+                        touched[count++] = side.Neighbor;
+                        continue;
+                    }
+                }
+                float distance = delta.Length();
+                normal = distance > 0 ? delta / distance : Vector2.Zero;
+                depth = Radius - distance;
+                return false;
+            }
+        }
+        return true;
+    }
+}

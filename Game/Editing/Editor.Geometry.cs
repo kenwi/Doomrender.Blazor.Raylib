@@ -30,7 +30,7 @@ public sealed partial class Editor
         selected = new(Kind.Sector, Map.Sectors.Count - 1);
     }
 
-    private void Split(Edge edge, Vector2 point)
+    private void SplitEdge(Edge edge, Vector2 point)
     {
         var a = Map.Vertices[edge.A];
         var b = Map.Vertices[edge.B];

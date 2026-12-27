@@ -1,0 +1,104 @@
+using System.Numerics;
+
+namespace Doomrender;
+
+public static class MovementChecks
+{
+    public static void Run()
+    {
+        static void Check(bool passed, string name)
+        {
+            if (!passed) throw new Exception(name);
+            Console.WriteLine($"PASS  {name}");
+        }
+
+        static Level Rooms(float floor = 0, float ceiling = 4) => new()
+        {
+            Vertices = [new(0,0), new(4,0), new(4,4), new(0,4), new(8,0), new(8,4)],
+            Sectors = [new() { Loop = [0,1,2,3] }, new() { Loop = [1,4,5,2], Floor = floor, Ceiling = ceiling }]
+        };
+
+        var player = new Player();
+        Vector3 Eye() => player.Camera.Position;
+        void Start(Level map)
+        {
+            Geometry.Validate(map);
+            if (!player.Spawn(map)) throw new Exception("Expected a playable room");
+        }
+        void Move(int frames, bool run = false, float strafe = 0)
+        {
+            for (int i = 0; i < frames; i++)
+                player.Advance(1f / 60, new(1, strafe), run);
+        }
+
+        Check(!player.Spawn(new Level()), "Empty map has no spawn");
+        var low = Rooms();
+        low.Sectors[0].Ceiling = 1;
+        Start(low);
+        Check(Eye().X == 6, "Skip rooms without standing clearance");
+        low.Sectors[1].Ceiling = 1;
+        Check(!player.Spawn(low), "Reject map without standing clearance");
+
+        Start(Rooms());
+        Move(1);
+        Check(Eye().X is > 2 and < 2.05f, "Walk accelerates from rest");
+        Move(17);
+        float walk = Eye().X;
+        for (int i = 0; i < 4; i++) player.Advance(.25f, default);
+        var stopped = Eye();
+        player.Advance(.25f, default);
+        Check(stopped.X > walk && stopped == Eye(), "Friction coasts to rest");
+        Start(Rooms());
+        for (int i = 0; i < 9; i++) player.Advance(1f/30, Vector2.UnitX);
+        Check(Math.Abs(Eye().X - walk) < .01f, "Same acceleration at 30 and 60 FPS");
+        Start(Rooms());
+        Move(18,strafe:1);
+        Check(Math.Abs(Eye().X - walk) < .01f && Eye().Z > 2.4f, "Independent strafe thrust");
+        Start(Rooms());
+        Move(18, true);
+        Check(Eye().X - 2 > (walk - 2) * 1.8f, "Shift increases speed");
+        Start(Rooms());
+        player.Advance(.25f, Vector2.UnitY, look: new(0, -3));
+        Check(Eye().Z > 2 && Eye().X == 2 && Eye().Y == 1.6f, "Strafe stays horizontal at steep pitch");
+
+        Start(Rooms(.5f));
+        Move(50);
+        Check(Eye().X > 4 && Eye().Y == 2.1f, "Walk up a half-unit step");
+        Move(120, true);
+        Check(Eye().X is > 7.68f and < 7.71f, "Outer wall stops a running player");
+        Start(Rooms(-1));
+        Move(45);
+        Check(Eye().X > 4.3f && Eye().Y is > .61f and < 1.6f, "Fall after clearing a ledge");
+        Move(30);
+        Check(Math.Abs(Eye().Y - .6f) < .001f, "Land on lower floor");
+        Start(Rooms(1));
+        Move(60, true);
+        Check(Eye().X is > 3.68f and < 3.71f, "Tall step blocks running");
+        Start(Rooms(.5f, 2));
+        Move(60);
+        Check(Eye().X < 4, "Destination headroom blocks step");
+        var tight = Rooms(.5f);
+        tight.Sectors[0].Ceiling = 2;
+        Start(tight);
+        Move(60);
+        Check(Eye().X < 4, "Source headroom blocks step");
+
+        var window = Rooms();
+        window.Windows.Add(new Window(1, 2, 0, 4));
+        Start(window);
+        Move(60, true, 1);
+        Check(Eye().X is > 3.68f and < 3.71f && Eye().Z > 3.68f, "Full-height window remains solid");
+        window.Vertices = window.Vertices.Select(p => new Vector2(-p.Y, p.X)).ToList();
+        Start(window);
+        Check(player.Camera.Target.Z > Eye().Z + .99f, "Face first window");
+
+        Start(new Level
+        {
+            Vertices = [new(0,0), new(6,0), new(2,4), new(0,4)],
+            Sectors = [new() { Loop = [0,1,2,3] }]
+        });
+        Move(40);
+        Check(Eye().X > 3.7f && Eye().Z < 1.9f && Eye().X + Eye().Z < 5.59f,
+            "Slide along a diagonal wall with radius clearance");
+    }
+}

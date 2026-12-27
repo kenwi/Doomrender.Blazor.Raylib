@@ -6,19 +6,36 @@ namespace Doomrender;
 
 public sealed partial class Editor
 {
-    public void Draw()
+    private int canvasRevision = -1;
+    private readonly List<(Vector2 A, Vector2 B, Vector2 C)[]> fills = [];
+    private readonly HashSet<Edge> windows = [];
+    private readonly Dictionary<Edge,int> edges = [];
+
+    private void CacheGeometry()
     {
+        if (canvasRevision == Revision) return;
+        fills.Clear();
+        windows.Clear();
+        edges.Clear();
+        foreach (var window in Map.Windows) windows.Add(window.Edge);
+        foreach (var sector in Map.Sectors)
+        {
+            fills.Add(Geometry.Triangles(Map,sector).ToArray());
+            foreach (var edge in sector.Edges)
+                edges[edge] = edges.GetValueOrDefault(edge) + 1;
+        }
+        canvasRevision = Revision;
+    }
+
+    public void Draw(Camera3D? camera = null)
+    {
+        CacheGeometry();
         R.ClearBackground(Ink);
         R.BeginScissorMode(0, Header, CanvasWidth, Height - Header - Footer);
         for (int i = 0; i < Map.Sectors.Count; i++)
             DrawSector(i);
         if (grid) DrawGrid();
 
-        var windows = Map.Windows.Select(w => w.Edge).ToHashSet();
-        var edges = new Dictionary<Edge, int>();
-        for (int i = 0; i < Map.Sectors.Count; i++)
-            foreach (var edge in Map.Sectors[i].Edges)
-                edges[edge] = edges.GetValueOrDefault(edge) + 1;
         foreach (var (edge, count) in edges)
         {
             var a = Screen(Map.Vertices[edge.A]);
@@ -47,6 +64,21 @@ public sealed partial class Editor
             var hit = new Hit(Kind.Sprite, i);
             var sprite = Map.Sprites[i];
             Marker(Screen(sprite.Position), sprite.Image, selected == hit, hover == hit);
+        }
+        if (camera is { } view && Map.Sectors.Count > 0)
+        {
+            var eye = Screen(new Vector2(view.Position.X,view.Position.Z));
+            var forward = view.Target - view.Position;
+            var direction = new Vector2(forward.X,forward.Z);
+            if (direction.LengthSquared() > .0001f)
+            {
+                direction = Vector2.Normalize(direction);
+                var side = new Vector2(-direction.Y,direction.X);
+                foreach (var sign in new[] { -1,1 })
+                    R.DrawLineEx(eye,eye + direction*24 + side*sign*15,2,Aqua);
+            }
+            R.DrawCircleV(eye,6,Ink);
+            R.DrawCircleV(eye,4,Aqua);
         }
         DrawInteraction();
         if (message.Length > 0 && R.GetTime() < expires)
@@ -89,7 +121,7 @@ public sealed partial class Editor
             sector.Sky ? new Color(25, 52, 62, 255) : Raised;
         float largest = 0;
         Vector2 anchor = default;
-        foreach (var (a, b, c) in Geometry.Triangles(Map, sector))
+        foreach (var (a, b, c) in fills[id])
         {
             // Geometry emits positive signed area. Raylib expects the opposite winding.
             R.DrawTriangle(Screen(a), Screen(c), Screen(b), fill);

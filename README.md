@@ -35,11 +35,29 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
 - **B** places a sprite. Choose an image, click to place, then adjust its elevation
   (absolute base height), horizontal and vertical image offsets (world units).
   Drag the marker to move the anchor. Positive offsets shift the image right and up.
-- Wheel zooms, middle drag or Space + left drag pans, **F** fits the map.
+- Wheel zooms at the pointer. Pan with the arrows (Shift for faster scrolling),
+  middle drag or Space + left drag. **F** fits the map.
   **G** toggles half-unit snapping. Hold Shift for free placement.
 - Delete removes the selection. Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes.
 
-## Preview
+## Play, split view and lighting
+
+**R** starts Play in the first room with standing space. WASD moves and strafes,
+Shift runs, and the mouse or arrows turn the view. Click in the browser to capture
+the mouse. Home respawns. R or Escape returns to the editor. The player slides
+along walls, steps up ledges up to 0.55 units and falls off higher drops.
+Windows block movement. Sprites are decorative. In the courtyard sample, turn
+right at spawn and follow the angled passage to the outdoor steps.
+
+**Tab** or **Split** opens a live view to the right. Hover that pane to fly
+with WASD and Q/E, look with right drag or arrows, and press Home to reset.
+Edits, valid drag positions, undo and redo update the view without moving the camera.
+
+**L** switches between the original shading and stepped distance lighting in any
+mode. Select a sector and change **Light** (0-255, default 192) to set its
+brightness. Directional contrast makes perpendicular walls easier to distinguish.
+
+## Free flight
 
 **P** enters 3D. Click in the browser to capture the mouse. Use mouse or arrows to
 look, WASD to fly, Q/E to descend/ascend, and Shift for speed. Home resets the view
@@ -53,7 +71,8 @@ Ctrl+S and Ctrl+O. The browser downloads and imports JSON. Desktop writes to
 on Linux). Set `DOOMRENDER_MAP_PATH` to choose another file. Save replaces that
 file. Opening a valid map replaces the current map and clears history.
 
-`Game/Editing` owns drawing and edit history, `Game/Rendering` owns flight and GPU
+`Game/Play` owns player movement and collision. `Game/Editing` owns drawing and
+edit history, `Game/Rendering` owns flight, lighting and GPU
 resources, and `Game/Storage` connects to host file operations. `Game/Maps` contains
 the versioned document, validation and triangulation shared by these features.
 Map X/Y correspond to world X/Z. Every pair of consecutive vertex indices, including

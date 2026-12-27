@@ -61,7 +61,16 @@ public sealed class DesktopCheck : GameBase
             case 81: Input(1,(int)KeyboardKey.P); break;
             case 83: Input(2,(int)KeyboardKey.LeftControl); Input(2,(int)KeyboardKey.S); break;
             case 84: Input(1,(int)KeyboardKey.S); Input(1,(int)KeyboardKey.LeftControl); break;
-            case 86: Context.Runtime.RequestQuit(); break;
+            case 86: Input(2,(int)KeyboardKey.Tab); break;
+            case 87: Input(1,(int)KeyboardKey.Tab); break;
+            case 90: Input(2,(int)KeyboardKey.L); break;
+            case 91: Input(1,(int)KeyboardKey.L); break;
+            case 94: Input(2,(int)KeyboardKey.R); break;
+            case 95: Input(1,(int)KeyboardKey.R); Input(2,(int)KeyboardKey.W); break;
+            case 105: Input(1,(int)KeyboardKey.W); break;
+            case 107: Input(2,(int)KeyboardKey.R); break;
+            case 108: Input(1,(int)KeyboardKey.R); break;
+            case 110: Context.Runtime.RequestQuit(); break;
         }
         studio.Update(.1f);
     }
@@ -69,7 +78,7 @@ public sealed class DesktopCheck : GameBase
     public override void Draw()
     {
         studio.Draw();
-        if (frame is 14 or 19 or 65 or 78)
+        if (frame is 14 or 19 or 65 or 78 or 89 or 93 or 106)
         {
             var image = R.LoadImageFromScreen();
             R.ExportImage(image,Path.Combine(Output,$"native-{frame}.png"));

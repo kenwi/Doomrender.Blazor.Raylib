@@ -43,17 +43,19 @@ public sealed partial class Editor
             R.DrawRectangle(CanvasWidth, Header, Panel, Height - Header, Surface);
             R.DrawRectangle(CanvasWidth, Header, 1, Height - Header, Line);
         }
-        if (Button(192, 14, 96, "V  Select", tool == Tool.Select)) ChangeTool(Tool.Select);
-        if (Button(294, 14, 90, "D  Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
-        if (Button(390, 14, 94, "B  Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
-        if (Button(504, 14, 80, "G  Grid", grid)) grid = !grid;
-        if (Button(590, 14, 72, "F  Fit")) Frame();
-        if (Button(682, 14, 66, "Undo", enabled: draft.Count > 0 || undo.Count > 0))
+        if (Button(184, 14, 84, "V Select", tool == Tool.Select)) ChangeTool(Tool.Select);
+        if (Button(274, 14, 80, "D Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
+        if (Button(360, 14, 84, "B Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
+        if (Button(456, 14, 64, "Grid", grid)) grid = !grid;
+        if (Button(526, 14, 48, "Fit")) Frame();
+        if (Button(580, 14, 60, "Undo", enabled: draft.Count > 0 || undo.Count > 0))
         {
             if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
             else History(undo, redo);
         }
-        if (Button(754, 14, 66, "Redo", enabled: redo.Count > 0)) History(redo, undo);
+        if (Button(646, 14, 60, "Redo", enabled: redo.Count > 0)) History(redo, undo);
+        if (Button(718, 14, 76, "Split", Split)) ToggleSplit();
+        if (Button(800, 14, 78, "L Light", Lighting)) ToggleLighting();
         if (Button(Width - 390, 14, 72, "New") && Edit(() => Map = new Level()))
         {
             ChangeTool(Tool.Select);
@@ -62,7 +64,8 @@ public sealed partial class Editor
         }
         if (Button(Width - 312, 14, 72, "Open")) LoadRequested = true;
         if (Button(Width - 234, 14, 72, "Save")) SaveRequested = true;
-        if (Button(Width - 148, 14, 130, "P   3D VIEW", true)) PreviewRequested = true;
+        if (Button(Width - 156, 14, 62, "P Fly")) PreviewRequested = true;
+        if (Button(Width - 88, 14, 78, "R Play", true)) PlayRequested = true;
         if (!draw && mouse.Y < Header) return;
 
         int x = CanvasWidth + 18, y = Header + 86;
@@ -131,6 +134,7 @@ public sealed partial class Editor
                 var s = Map.Sectors[selected.Id];
                 Number("Floor", s.Floor, v => s.Floor = v);
                 Number("Ceiling", s.Ceiling, v => s.Ceiling = v);
+                Step("Light", $"{s.Light}", d => Edit(() => s.Light = Math.Clamp(s.Light + d * 16, 0, 255)));
                 ActionRow(s.Sky ? "Sky   ON" : "Sky   OFF", () => Edit(() => s.Sky = !s.Sky), s.Sky);
                 Note("MATERIALS", true);
                 Choice("Walls", Materials, s.WallMaterial, v => Edit(() => s.WallMaterial = v));
@@ -144,7 +148,7 @@ public sealed partial class Editor
                 var b = Map.Vertices[edge.B];
                 bool shared = Map.Owners(edge).Count() == 2;
                 Note($"{(shared ? "Shared" : "Exterior")}  /  {(a - b).Length():0.##} units");
-                ActionRow("Split at midpoint", () => Split(edge, (a + b) / 2));
+                ActionRow("Split at midpoint", () => SplitEdge(edge, (a + b) / 2));
                 Note("Hover + I to split anywhere.");
                 y += 12;
                 if (!shared) Note("Windows need a shared edge.");
@@ -210,7 +214,8 @@ public sealed partial class Editor
             Tool.Sprite => "Click   Place sprite     Esc   Cancel",
             _ => "Drag   Vertex or sprite     I   Split edge     Del   Remove"
         };
-        Label(hint, 350, bottom + 11, Muted);
-        Label("Ctrl+S   Save     Ctrl+O   Open", x, bottom + 11, Text, 15);
+        Label(Split ? "Tab   Split      Arrows   Pan" : hint, 350, bottom + 11, Muted);
+        Label(Split ? "Hover 3D   WASD / QE    Right drag   Look    Home   Reset" :
+            "Ctrl+S   Save     Ctrl+O   Open", Split ? CanvasWidth + Panel - 24 : x, bottom + 11, Text, 15);
     }
 }

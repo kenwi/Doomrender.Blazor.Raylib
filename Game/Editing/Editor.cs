@@ -8,6 +8,18 @@ public sealed partial class Editor(Level level)
 {
     public Level Map { get; private set; } = level;
     public bool PreviewRequested { get; private set; }
+    public bool PlayRequested { get; private set; }
+    public bool Lighting { get; private set; } = true;
+    public bool Split { get; private set; }
+    public int Revision { get; private set; }
+    public Level PreviewMap => dragMap ?? Map;
+    public Rectangle PreviewBounds => new(CanvasWidth + Panel, Header, Width - CanvasWidth - Panel, Height - Header - Footer);
+    public bool OverPreview => Split && R.CheckCollisionPointRec(mouse, PreviewBounds) &&
+        !dragging && !panning && !Control;
+    public bool Busy => dragging || panning;
+    private static bool Control => R.IsKeyDown(KeyboardKey.LeftControl) || R.IsKeyDown(KeyboardKey.RightControl);
+    private Level? dragMap;
+    private Vector2? lastTarget;
     public bool SaveRequested { get; private set; }
     public bool LoadRequested { get; private set; }
 
@@ -29,7 +41,7 @@ public sealed partial class Editor(Level level)
     private const int Header = 60, Footer = 38, Panel = 280;
     private int Width => R.GetScreenWidth();
     private int Height => R.GetScreenHeight();
-    private int CanvasWidth => Width - Panel;
+    private int CanvasWidth => (Width - Panel) / (Split ? 2 : 1);
     private Vector2 Origin => new(CanvasWidth / 2f, (Height + Header - Footer) / 2f);
     private Vector2 Screen(Vector2 point) => Origin + (point - center) * zoom;
     private Vector2 World(Vector2 point) => center + (point - Origin) / zoom;
@@ -47,6 +59,7 @@ public sealed partial class Editor(Level level)
     public void Replace(Level map)
     {
         Map = map;
+        Revision++;
         undo.Clear();
         redo.Clear();
         ChangeTool(Tool.Select);
@@ -58,7 +71,7 @@ public sealed partial class Editor(Level level)
     private void ChangeTool(Tool next)
     {
         tool = next;
-        dragging = false;
+        EndDrag();
         selected = hover = default;
         draft.Clear();
     }
@@ -78,13 +91,13 @@ public sealed partial class Editor(Level level)
         }
         center = (min + max) / 2;
         zoom = Math.Clamp(MathF.Min((CanvasWidth - 96) / Math.Max(8, max.X - min.X),
-            (Height - Header - Footer - 96) / Math.Max(8, max.Y - min.Y)), 2, 120);
+            (Height - Header - Footer - 96) / Math.Max(8, max.Y - min.Y)), .01f, 120);
     }
 
-    // Keep the live map valid even during a drag. Only its ghost moves until release.
+    // History contains complete, validated edits, never intermediate drag positions.
     private bool Edit(Action change)
     {
-        var before = Level.Parse(Map.Json());
+        var before = Map.Copy();
         try
         {
             change();
@@ -98,6 +111,7 @@ public sealed partial class Editor(Level level)
         }
         if (undo.Count == 80) undo.RemoveAt(0);
         undo.Add(before);
+        Revision++;
         redo.Clear();
         message = "";
         return true;
@@ -108,6 +122,7 @@ public sealed partial class Editor(Level level)
         if (from.Count == 0) return;
         to.Add(Map);
         Map = from[^1];
+        Revision++;
         from.RemoveAt(from.Count - 1);
         ChangeTool(Tool.Select);
         message = "";
@@ -174,17 +189,52 @@ public sealed partial class Editor(Level level)
         return hit;
     }
 
-    public void Update()
+    public void ToggleLighting() => Lighting = !Lighting;
+
+    private void ToggleSplit()
     {
-        PreviewRequested = SaveRequested = LoadRequested = false;
+        Split = !Split;
+        Frame();
+    }
+
+    private void EndDrag()
+    {
+        dragging = false;
+        lastTarget = null;
+        if (dragMap != null) Revision++;
+        dragMap = null;
+    }
+
+    private void PreviewDrag(Vector2 point)
+    {
+        if (lastTarget == point) return;
+        lastTarget = point;
+        var candidate = Map.Copy();
+        if (selected.Kind == Kind.Sprite) candidate.Sprites[selected.Id].Position = point;
+        else candidate.Vertices[selected.Id] = point;
+        try { Geometry.Validate(candidate); }
+        catch (InvalidDataException) { return; }
+        dragMap = candidate;
+        Revision++;
+    }
+
+    public void Update(float dt)
+    {
+        PreviewRequested = PlayRequested = SaveRequested = LoadRequested = false;
         previous = mouse;
         mouse = R.GetMousePosition();
         if (fit) Frame();
+        if (!Busy && !Shift && Key(KeyboardKey.Tab)) ToggleSplit();
+        if (OverPreview)
+        {
+            hover = default;
+            return;
+        }
         bool left = R.IsMouseButtonPressed(MouseButton.Left);
         bool cancel = Key(KeyboardKey.Escape) || R.IsMouseButtonPressed(MouseButton.Right);
         if (cancel)
         {
-            if (dragging) dragging = false;
+            if (dragging) EndDrag();
             else if (draft.Count > 0) draft.Clear();
             else ChangeTool(Tool.Select);
             return;
@@ -194,8 +244,9 @@ public sealed partial class Editor(Level level)
             if (!R.IsMouseButtonDown(MouseButton.Left))
             {
                 if (InCanvas && Vector2.Distance(mouse, press) > 3) Move(Target());
-                dragging = false;
+                EndDrag();
             }
+            else if (Split && InCanvas && Vector2.Distance(mouse, press) > 3) PreviewDrag(Target());
             return;
         }
         bool pan = R.IsMouseButtonDown(MouseButton.Middle) ||
@@ -207,13 +258,16 @@ public sealed partial class Editor(Level level)
             return;
         }
         panning = false;
+        static int Down(KeyboardKey k) => R.IsKeyDown(k) ? 1 : 0;
+        center += new Vector2(Down(KeyboardKey.Right)-Down(KeyboardKey.Left),
+            Down(KeyboardKey.Down)-Down(KeyboardKey.Up)) * (dt * (Shift ? 1200 : 450) / zoom);
         if (InCanvas)
         {
             float wheel = R.GetMouseWheelMove();
             if (wheel != 0)
             {
                 var anchor = World(mouse);
-                zoom = Math.Clamp(zoom * MathF.Pow(1.15f, wheel), 2, 160);
+                zoom = Math.Clamp(zoom * MathF.Pow(1.15f, wheel), .01f, 256);
                 center += anchor - World(mouse);
             }
         }
@@ -223,7 +277,7 @@ public sealed partial class Editor(Level level)
             Interface(false);
             return;
         }
-        if (R.IsKeyDown(KeyboardKey.LeftControl) || R.IsKeyDown(KeyboardKey.RightControl))
+        if (Control)
         {
             if (Key(KeyboardKey.Z))
             {
@@ -246,7 +300,7 @@ public sealed partial class Editor(Level level)
         if (Key(KeyboardKey.Delete)) { DeleteSelection(); return; }
         if (Key(KeyboardKey.I) && hover.Kind == Kind.Edge)
         {
-            Split(hover.Edge, World(mouse));
+            SplitEdge(hover.Edge, World(mouse));
             return;
         }
         if (!left || !InCanvas) return;

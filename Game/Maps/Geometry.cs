@@ -88,7 +88,7 @@ public static class Geometry
         Require(map.Vertices.All(Valid), "Invalid coordinates");
         var used = new Dictionary<Vector2,int>();
         var edges = new Dictionary<Edge,int>();
-        var interiors = new List<Vector2>();
+        var interiors = new List<(Vector2 Center, Vector2 Min, Vector2 Max)>();
         foreach (var s in map.Sectors)
         {
             if (s?.Loop == null || s.Loop.Count is < 3 or > 1024 ||
@@ -96,6 +96,7 @@ public static class Geometry
                 throw new InvalidDataException("Use at least three distinct corners");
             Require(Bounded(s.Floor) && Bounded(s.Ceiling) && s.Floor < s.Ceiling,
                 "Ceiling must be above floor");
+            Require(s.Light is >= 0 and <= 255, "Light must be between 0 and 255");
             Require(s.WallMaterial is >= 0 and < 4 && s.FloorMaterial is >= 0 and < 4 &&
                 s.CeilingMaterial is >= 0 and < 4, "Unknown material");
             foreach (int index in s.Loop)
@@ -110,10 +111,20 @@ public static class Geometry
                 Require(edges[edge] <= 2, "Too many sectors on edge");
             }
         }
-        var unique = edges.Keys.ToArray();
-        for (int i = 0; i < unique.Length; i++)
-            for (int j = 0; j < i; j++)
-                Require(!Intersects(map,unique[i],unique[j]), "Edges cross or need splitting");
+        // Sweep along X so dragging one corner on a large map does not test every edge pair.
+        var sorted = edges.Keys.Select(e => (Edge:e,
+            Min:Vector2.Min(map.Vertices[e.A],map.Vertices[e.B]),
+            Max:Vector2.Max(map.Vertices[e.A],map.Vertices[e.B]))).OrderBy(e => e.Min.X).ToArray();
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            var a = sorted[i];
+            for (int j = i + 1; j < sorted.Length && sorted[j].Min.X <= a.Max.X; j++)
+            {
+                var b = sorted[j];
+                if (a.Max.Y < b.Min.Y || b.Max.Y < a.Min.Y) continue;
+                Require(!Intersects(map,a.Edge,b.Edge), "Edges cross or need splitting");
+            }
+        }
 
         foreach (var s in map.Sectors)
         {
@@ -121,15 +132,25 @@ public static class Geometry
             if (triangles.Length == 0) throw new InvalidDataException("Sector too narrow");
             var first = triangles[0];
             var center = (first.A+first.B+first.C)/3;
+            var min = center;
+            var max = center;
+            foreach (int v in s.Loop)
+            {
+                min = Vector2.Min(min,map.Vertices[v]);
+                max = Vector2.Max(max,map.Vertices[v]);
+            }
             // Interior samples also catch identical outlines with no crossing edges.
             for (int i = 0; i < interiors.Count; i++)
             {
+                var prior = interiors[i];
+                if (prior.Max.X <= min.X || prior.Max.Y <= min.Y ||
+                    prior.Min.X >= max.X || prior.Min.Y >= max.Y) continue;
                 var other = map.Sectors[i];
-                Require(!Contains(map,s,interiors[i]) && !Contains(map,other,center) &&
+                Require(!Contains(map,s,prior.Center) && !Contains(map,other,center) &&
                     !s.Loop.Any(v => Contains(map,other,map.Vertices[v])) &&
                     !other.Loop.Any(v => Contains(map,s,map.Vertices[v])), "Sectors overlap");
             }
-            interiors.Add(center);
+            interiors.Add((center,min,max));
         }
         var seen = new HashSet<Edge>();
         foreach (var w in map.Windows)

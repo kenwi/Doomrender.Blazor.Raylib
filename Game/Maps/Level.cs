@@ -13,6 +13,14 @@ public sealed class Level
     public List<Sprite> Sprites { get; set; } = [];
 
     public string Json() => JsonSerializer.Serialize(this, MapJson.Default.Level);
+    public Level Copy() => new()
+    {
+        Version = Version,
+        Vertices = [.. Vertices],
+        Sectors = Sectors.Select(s => s with { Loop = [.. s.Loop] }).ToList(),
+        Windows = [.. Windows],
+        Sprites = Sprites.Select(s => s with { }).ToList()
+    };
     public static Level Parse(string text)
     {
         var map = JsonSerializer.Deserialize(text, MapJson.Default.Level)
@@ -32,12 +40,13 @@ public readonly record struct Edge
     public Edge(int a, int b) => (A, B) = (Math.Min(a,b), Math.Max(a,b));
 }
 
-public sealed class Sector
+public sealed record Sector
 {
     [JsonRequired] public List<int> Loop { get; set; } = [];
     public float Floor { get; set; }
     public float Ceiling { get; set; } = 4;
     public bool Sky { get; set; }
+    public int Light { get; set; } = 192;
     public int WallMaterial { get; set; }
     public int FloorMaterial { get; set; } = 1;
     public int CeilingMaterial { get; set; } = 2;

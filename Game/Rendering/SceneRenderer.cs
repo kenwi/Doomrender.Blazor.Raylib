@@ -6,11 +6,13 @@ namespace Doomrender;
 
 internal sealed class SceneRenderer : IDisposable
 {
-    private readonly record struct Vertex(Vector3 Position, Vector2 UV, Color Light);
-    private readonly List<(Mesh Mesh, int Index)> batches = [];
+    private readonly record struct Vertex(Vector3 Position, Vector2 UV, Color Original, Color Lit);
+    private readonly List<(Mesh Mesh, int Index, Color[] Lit)> batches = [];
+    private readonly SectorLighting sectorLighting = new();
+    private bool litColors;
     private readonly Material[] materials = new Material[4];
     private readonly Texture2D[] images = new Texture2D[3];
-    private Sprite[] sprites = [];
+    private (Sprite Sprite, Color Lit)[] sprites = [];
 
     public SceneRenderer()
     {
@@ -29,15 +31,20 @@ internal sealed class SceneRenderer : IDisposable
     public void Rebuild(Level map)
     {
         Clear();
-        sprites = map.Sprites.Select(s => s with { }).ToArray();
+        sprites = map.Sprites.Select(sprite =>
+        {
+            var room = map.Sectors.FirstOrDefault(s => Geometry.Contains(map,s,sprite.Position));
+            return (sprite with { }, SectorLighting.Tint(room?.Light ?? 192));
+        }).ToArray();
         List<Vertex>[] groups = [[],[],[],[]];
         var owners = map.Sectors.SelectMany(s => s.Edges.Select(e => (Edge:e, Room:s)))
             .ToLookup(pair => pair.Edge, pair => pair.Room);
         var windows = map.Windows.ToDictionary(w => w.Edge);
         foreach (var s in map.Sectors)
         {
-            Vertex Floor(Vector2 p) => new(At(p,s.Floor),p/2,s.Sky ? Color.White : new Color(177,174,183,255));
-            Vertex Ceiling(Vector2 p) => new(At(p,s.Ceiling),p/2,new Color(120,129,149,255));
+            var tint = SectorLighting.Tint(s.Light);
+            Vertex Floor(Vector2 p) => new(At(p,s.Floor),p/2,s.Sky ? Color.White : new Color(177,174,183,255),tint);
+            Vertex Ceiling(Vector2 p) => new(At(p,s.Ceiling),p/2,new Color(120,129,149,255),tint);
             foreach (var (a,b,c) in Geometry.Triangles(map,s))
             {
                 groups[s.FloorMaterial].AddRange([Floor(a),Floor(c),Floor(b)]);
@@ -56,19 +63,21 @@ internal sealed class SceneRenderer : IDisposable
                 if (area < 0) (a,b) = (b,a);
                 var neighbor = owners[edge].FirstOrDefault(other => other != s);
                 foreach (var span in WallSpans.For(s,neighbor,windows.GetValueOrDefault(edge)))
-                    Wall(groups[s.WallMaterial],a,b,span,s.Sky);
+                    Wall(groups[s.WallMaterial],a,b,span,s);
             }
         }
         for (int i = 0; i < groups.Length; i++)
-            if (groups[i].Count > 0) batches.Add((Upload(groups[i]),i));
+            if (groups[i].Count > 0) batches.Add((Upload(groups[i]),i,groups[i].Select(v => v.Lit).ToArray()));
     }
 
-    private static void Wall(List<Vertex> batch, Vector2 a, Vector2 b, WallSpan span, bool sky)
+    private static void Wall(List<Vertex> batch, Vector2 a, Vector2 b, WallSpan span, Sector sector)
     {
         var length = Vector2.Distance(a,b);
-        int value = (sky ? 215 : 161) + (int)(38*MathF.Abs(a.X-b.X)/length);
+        int value = (sector.Sky ? 215 : 161) + (int)(38*MathF.Abs(a.X-b.X)/length);
         var light = new Color(value,value,value,255);
-        Vertex Corner(Vector2 p, float h) => new(At(p,h),new Vector2(p == a ? 0 : length/2,-h/2),light);
+        float axis = MathF.Abs(a.X-b.X)/length;
+        var tint = SectorLighting.Tint(sector.Light, .875f + .25f*axis*axis);
+        Vertex Corner(Vector2 p, float h) => new(At(p,h),new Vector2(p == a ? 0 : length/2,-h/2),light,tint);
         var lo = Corner(a,span.Bottom);
         var hi = Corner(a,span.Top);
         var endLo = Corner(b,span.Bottom);
@@ -86,30 +95,53 @@ internal sealed class SceneRenderer : IDisposable
         {
             ((Vector3*)mesh.Vertices)[i] = vertices[i].Position;
             ((Vector2*)mesh.TexCoords)[i] = vertices[i].UV;
-            ((Color*)mesh.Colors)[i] = vertices[i].Light;
+            ((Color*)mesh.Colors)[i] = vertices[i].Original;
         }
         R.UploadMesh(ref mesh,false);
         return mesh;
     }
 
-    public void Draw(Camera3D camera)
+    private unsafe void SetColors(bool lighting)
     {
+        if (litColors == lighting) return;
+        // Keep the original CPU mesh intact. Only switch the color VBO on toggles.
+        const int colorBuffer = 3;
+        foreach (var (mesh, _, lit) in batches)
+        {
+            ReadOnlySpan<Color> colors = lighting ? lit : new ReadOnlySpan<Color>(mesh.Colors,lit.Length);
+            R.UpdateMeshBuffer<Color>(mesh,colorBuffer,colors,0);
+        }
+        litColors = lighting;
+    }
+
+    public void Draw(Camera3D camera, bool lighting = false)
+    {
+        lighting = lighting && sectorLighting.EnsureLoaded(materials[0].Shader);
+        SetColors(lighting);
         R.ClearBackground(new Color(98,139,161,255));
-        R.DrawRectangleGradientV(0,0,R.GetScreenWidth(),R.GetScreenHeight(),
+        R.DrawRectangleGradientV(0,0,R.GetRenderWidth(),R.GetRenderHeight(),
             new Color(57,93,133,255),new Color(255,192,133,255));
         R.BeginMode3D(camera);
-        foreach (var batch in batches) R.DrawMesh(batch.Mesh,materials[batch.Index],Matrix4x4.Identity);
+        foreach (var batch in batches)
+        {
+            // Assign the shared shader only to a temporary material copy.
+            var material = materials[batch.Index];
+            if (lighting) material.Shader = sectorLighting.Shader;
+            R.DrawMesh(batch.Mesh,material,Matrix4x4.Identity);
+        }
         var right = Vector3.Normalize(Vector3.Cross(camera.Target-camera.Position,camera.Up));
-        foreach (var sprite in sprites.OrderByDescending(s =>
-            Vector3.DistanceSquared(camera.Position,At(s.Position,s.Elevation))))
+        if (lighting) R.BeginShaderMode(sectorLighting.Shader);
+        foreach (var (sprite,tint) in sprites.OrderByDescending(s =>
+            Vector3.DistanceSquared(camera.Position,At(s.Sprite.Position,s.Sprite.Elevation))))
         {
             var texture = images[sprite.Image];
             float size = sprite.Image switch { 0 => 1.35f, 1 => 1.9f, _ => 4f };
             var anchor = At(sprite.Position,sprite.Elevation)
                 + right*sprite.OffsetX + camera.Up*sprite.OffsetY;
             R.DrawBillboardPro(camera,texture,new Rectangle(0,0,texture.Width,texture.Height),
-                anchor,camera.Up,new Vector2(size),new Vector2(size/2,0),0,Color.White);
+                anchor,camera.Up,new Vector2(size),new Vector2(size/2,0),0,lighting ? tint : Color.White);
         }
+        if (lighting) R.EndShaderMode();
         R.EndMode3D();
     }
 
@@ -117,11 +149,13 @@ internal sealed class SceneRenderer : IDisposable
     {
         foreach (var batch in batches) R.UnloadMesh(batch.Mesh);
         batches.Clear();
+        litColors = false;
     }
 
     public void Dispose()
     {
         Clear();
+        sectorLighting.Dispose();
         foreach (var material in materials) R.UnloadMaterial(material);
         foreach (var texture in images) R.UnloadTexture(texture);
     }
