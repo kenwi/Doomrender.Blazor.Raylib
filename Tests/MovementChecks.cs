@@ -47,13 +47,19 @@ public static class MovementChecks
         for (int i = 0; i < 4; i++) player.Advance(.25f, default);
         var stopped = Eye();
         player.Advance(.25f, default);
-        Check(stopped.X > walk && stopped == Eye(), "Friction coasts to rest");
+        Check(walk > 3.85f && stopped.X - walk is > 0 and < .55f && stopped == Eye(),
+            "Cover 1.85 units in 300 ms and brake within half a step");
+        Start(Rooms());
+        Move(18);
+        for (int i = 0; i < 6; i++) player.Advance(1f/60, -Vector2.UnitX);
+        Check(Eye().X < walk, "Reverse past the starting point within 100 ms");
         Start(Rooms());
         for (int i = 0; i < 9; i++) player.Advance(1f/30, Vector2.UnitX);
         Check(Math.Abs(Eye().X - walk) < .01f, "Same acceleration at 30 and 60 FPS");
         Start(Rooms());
-        Move(18,strafe:1);
-        Check(Math.Abs(Eye().X - walk) < .01f && Eye().Z > 2.4f, "Independent strafe thrust");
+        Move(12,strafe:1);
+        Check(Eye().X > 3 && Math.Abs(Eye().Z - 2 - .96f * (Eye().X - 2)) < .01f,
+            "Independent walking strafe thrust");
         Start(Rooms());
         Move(18, true);
         Check(Eye().X - 2 > (walk - 2) * 1.8f, "Shift increases speed");
@@ -61,13 +67,32 @@ public static class MovementChecks
         player.Advance(.25f, Vector2.UnitY, look: new(0, -3));
         Check(Eye().Z > 2 && Eye().X == 2 && Eye().Y == 1.6f, "Strafe stays horizontal at steep pitch");
 
+        foreach (float rise in new[] { .5f, -.5f })
+        {
+            var stairs = Rooms(rise);
+            stairs.Vertices.AddRange([new(5,0), new(5,4)]);
+            stairs.Sectors[1].Loop = [1,6,7,2];
+            stairs.Sectors.Add(new() { Loop = [6,4,5,7], Floor = 2 * rise, Ceiling = 4 });
+            Start(stairs);
+            float largest = 0;
+            for (int i = 0; i < 50; i++)
+            {
+                float before = Eye().Y;
+                Move(1);
+                float change = (Eye().Y - before) * Math.Sign(rise);
+                if (change < -.0001f) throw new Exception("Stair view bounced");
+                largest = Math.Max(largest, change);
+            }
+            Check(largest is > 0 and < .14f && Math.Abs(Eye().Y - (1.6f + 2 * rise)) < .001f,
+                $"Smooth consecutive {rise} steps without a camera snap");
+        }
         Start(Rooms(.5f));
         Move(50);
         Check(Eye().X > 4 && Eye().Y == 2.1f, "Walk up a half-unit step");
         Move(120, true);
         Check(Eye().X is > 7.68f and < 7.71f, "Outer wall stops a running player");
         Start(Rooms(-1));
-        Move(45);
+        Move(26);
         Check(Eye().X > 4.3f && Eye().Y is > .61f and < 1.6f, "Fall after clearing a ledge");
         Move(30);
         Check(Math.Abs(Eye().Y - .6f) < .001f, "Land on lower floor");

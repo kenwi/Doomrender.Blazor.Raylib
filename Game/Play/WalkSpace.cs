@@ -4,7 +4,9 @@ namespace Doomrender;
 
 internal sealed class WalkSpace
 {
-    private const float Radius = .3f, Height = 1.8f, Step = .55f;
+    private const float Radius = .3f, Height = 1.8f;
+    internal const float Step = .55f;
+    public float Ceiling { get; private set; }
     private readonly record struct Side(Vector2 A, Vector2 B, int Neighbor);
     private readonly Level map;
     private readonly Side[][] sides;
@@ -45,7 +47,8 @@ internal sealed class WalkSpace
             foreach (var candidate in Starts(sector))
             {
                 if (!Geometry.Contains(map, sector, candidate) ||
-                    !Fits(candidate, sector.Floor, 0, out support, out _, out _, out _)) continue;
+                    !Fits(candidate, sector.Floor, 0, out support, out float roof, out _, out _, out _)) continue;
+                Ceiling = roof;
                 point = candidate;
                 feet = support;
                 var window = map.Windows.FirstOrDefault(w => sector.Edges.Contains(w.Edge));
@@ -85,11 +88,12 @@ internal sealed class WalkSpace
         var next = position + velocity * dt;
         for (int attempt = 0; attempt < 5; attempt++)
         {
-            if (Fits(next, feet, grounded ? Step : 0, out float floor,
+            if (Fits(next, feet, grounded ? Step : 0, out float floor, out float roof,
                 out int count, out var normal, out float depth))
             {
                 position = next;
                 support = floor;
+                Ceiling = roof;
                 // Exactly on a shared edge, keep the last known interior.
                 for (int i = 1; i < count; i++)
                     if (Geometry.Contains(map, map.Sectors[touched[i]], next))
@@ -109,14 +113,14 @@ internal sealed class WalkSpace
     // Flood only across edges touched by the cylinder. All overlapping rooms
     // must fit the same vertical span, including both sides of a raised step.
     private bool Fits(Vector2 center, float feet, float rise, out float floor,
-        out int count, out Vector2 normal, out float depth)
+        out float roof, out int count, out Vector2 normal, out float depth)
     {
         normal = default;
         depth = 0;
         touched[0] = room;
         count = 1;
         floor = map.Sectors[room].Floor;
-        float roof = Roof(map.Sectors[room]);
+        roof = Roof(map.Sectors[room]);
         for (int i = 0; i < count; i++)
         {
             foreach (var side in sides[touched[i]])
