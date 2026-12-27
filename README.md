@@ -6,7 +6,7 @@ depth-tested triangle meshes, not raycasting. The sample and generated pixel art
 
 ## Start
 
-Use .NET 10 (10.0.4xx) with `wasm-tools`. `NuGet.config` expects Rayforge 0.1.0-preview.2
+Use .NET 11 (11.0.1xx) with `wasm-tools`. `NuGet.config` expects Rayforge 0.1.0-preview.2
 in `../Rayforge/nuget-local`. Run `./scripts/pack.sh` in the adjacent Rayforge checkout
 if the packages are missing.
 
