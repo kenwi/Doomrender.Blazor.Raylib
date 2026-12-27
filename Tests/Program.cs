@@ -1,0 +1,76 @@
+using Doomrender;
+using System.Numerics;
+
+static void Check(bool result, string name)
+{
+    if (!result) throw new Exception(name);
+    Console.WriteLine($"PASS  {name}");
+}
+
+var sample = Level.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Courtyard.json")));
+var json = sample.Json();
+Check(Level.Parse(json).Json() == json, "Courtyard round trip");
+var edge = new Edge(4,3);
+Check(sample.Owners(edge).Count() == 2 && sample.Opening(edge)!.Sill == 0.85f, "Shared window");
+var room = sample.Sectors[0];
+var yard = sample.Sectors[1];
+var hall = sample.Sectors[2];
+Check(WallSpans.For(room,yard,sample.Opening(edge)).SequenceEqual(
+    [new WallSpan(0,.85f),new WallSpan(3.25f,4.5f)]), "Window from room");
+Check(WallSpans.For(yard,room,sample.Opening(edge)).SequenceEqual(
+    [new WallSpan(-.5f,.85f),new WallSpan(3.25f,5)]), "Window from yard");
+Check(WallSpans.For(room,hall).SequenceEqual(
+    [new WallSpan(0,.5f),new WallSpan(3.5f,4.5f)]), "Step and upper wall");
+Check(!WallSpans.For(hall,room).Any(), "Open side of step");
+Check(!WallSpans.For(yard,new Sector { Sky=true,Floor=-.5f,Ceiling=2 }).Any(), "Continuous sky");
+Check(WallSpans.For(room,null).Single() == new WallSpan(0,4.5f), "Outer wall");
+var sprite = sample.Sprites[0];
+var anchor = sprite.Position;
+sprite.OffsetX = -0.5f;
+sprite.OffsetY = 0.25f;
+var saved = Level.Parse(sample.Json()).Sprites[0];
+Check(saved.Position == anchor && saved.OffsetX == -0.5f && saved.OffsetY == 0.25f, "Sprite alignment independent of anchor");
+
+var concave = new Level {
+    Vertices = [new(0,0),new(1,0),new(3,0),new(3,1),new(1,1),new(1,3),new(0,3)],
+    Sectors = [new Sector { Loop = [0,1,2,3,4,5,6] }]
+};
+var sector = concave.Sectors[0];
+for (int pass = 0; pass < 2; pass++)
+{
+    Geometry.Validate(concave);
+    float area = 0;
+    foreach (var (a,b,c) in Geometry.Triangles(concave,sector))
+    {
+        var u = b-a;
+        var v = c-a;
+        var signed = (u.X*v.Y-u.Y*v.X)/2;
+        if (signed <= 0 || !Geometry.Contains(concave,sector,(a+b+c)/3))
+            throw new Exception("Bad triangle winding or location");
+        area += signed;
+    }
+    Check(area == 5, $"Concave polygon with collinear split, winding {pass}");
+    sector.Loop.Reverse();
+}
+
+void Reject(string name, Action<Level> edit)
+{
+    var copy = Level.Parse(json);
+    edit(copy);
+    try { Level.Parse(copy.Json()); }
+    catch (InvalidDataException) { Check(true,name); return; }
+    throw new Exception($"Accepted {name}");
+}
+Reject("Empty height interval", m => m.Sectors[0].Ceiling = 0);
+Reject("Inverted window", m => m.Windows[0] = new Window(3,4,3,2));
+Reject("Missing vertex", m => m.Sectors[0].Loop[1] = 999);
+Reject("Self intersection", m => m.Vertices[1] = new Vector2(-7,8));
+Reject("Duplicate sector", m => m.Sectors.Add(m.Sectors[0]));
+Reject("Nested sector", m => {
+    int n = m.Vertices.Count;
+    m.Vertices.AddRange([new(-9,0),new(-8,0),new(-8,1)]);
+    m.Sectors.Add(new Sector {Loop = [n,n+1,n+2]});
+});
+Reject("Unsupported version", m => m.Version++);
+
+if (args.Contains("--fullscreen")) DesktopCheck.Run();

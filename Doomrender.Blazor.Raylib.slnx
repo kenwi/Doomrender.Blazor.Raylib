@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Game/Game.csproj" />
+  <Project Path="Web/Web.csproj" />
+  <Project Path="Desktop/Desktop.csproj" />
+  <Project Path="Tests/Tests.csproj" />
+</Solution>

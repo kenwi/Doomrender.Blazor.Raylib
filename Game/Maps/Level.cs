@@ -1,0 +1,65 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Doomrender;
+
+public sealed class Level
+{
+    [JsonRequired] public int Version { get; set; } = 1;
+    [JsonRequired] public List<Vector2> Vertices { get; set; } = [];
+    [JsonRequired] public List<Sector> Sectors { get; set; } = [];
+    public List<Window> Windows { get; set; } = [];
+    public List<Sprite> Sprites { get; set; } = [];
+
+    public string Json() => JsonSerializer.Serialize(this, MapJson.Default.Level);
+    public static Level Parse(string text)
+    {
+        var map = JsonSerializer.Deserialize(text, MapJson.Default.Level)
+            ?? throw new InvalidDataException("Missing map");
+        Geometry.Validate(map);
+        return map;
+    }
+
+    public IEnumerable<Sector> Owners(Edge edge) => Sectors.Where(s => s.Edges.Contains(edge));
+    public Window? Opening(Edge edge) => Windows.Find(w => w.Edge == edge);
+}
+
+public readonly record struct Edge
+{
+    public int A { get; }
+    public int B { get; }
+    public Edge(int a, int b) => (A, B) = (Math.Min(a,b), Math.Max(a,b));
+}
+
+public sealed class Sector
+{
+    [JsonRequired] public List<int> Loop { get; set; } = [];
+    public float Floor { get; set; }
+    public float Ceiling { get; set; } = 4;
+    public bool Sky { get; set; }
+    public int WallMaterial { get; set; }
+    public int FloorMaterial { get; set; } = 1;
+    public int CeilingMaterial { get; set; } = 2;
+    [JsonIgnore] public IEnumerable<Edge> Edges =>
+        Loop.Select((a,i) => new Edge(a, Loop[(i+1)%Loop.Count]));
+}
+
+public sealed record Window(int A, int B, float Sill, float Lintel)
+{
+    [JsonIgnore] public Edge Edge => new(A,B);
+}
+
+public sealed record Sprite
+{
+    public Vector2 Position { get; set; }
+    public float Elevation { get; set; }
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+    public int Image { get; set; }
+}
+
+[JsonSourceGenerationOptions(IncludeFields = true, WriteIndented = true,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(Level))]
+internal partial class MapJson : JsonSerializerContext;

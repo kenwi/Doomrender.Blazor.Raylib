@@ -1,0 +1,29 @@
+{
+  "Version": 1,
+  "Vertices": [
+    {"X":-12,"Y":-4}, {"X":-10,"Y":-6}, {"X":-2,"Y":-6},
+    {"X":-2,"Y":-3}, {"X":-2,"Y":2}, {"X":-2,"Y":6},
+    {"X":-6,"Y":6}, {"X":-12,"Y":6},
+    {"X":1,"Y":-3}, {"X":1,"Y":-8}, {"X":9,"Y":-8},
+    {"X":13,"Y":-4}, {"X":13,"Y":7}, {"X":7,"Y":7},
+    {"X":3,"Y":7}, {"X":1,"Y":6}, {"X":1,"Y":2},
+    {"X":-1,"Y":11}, {"X":3,"Y":11}, {"X":7,"Y":11},
+    {"X":-2,"Y":10}
+  ],
+  "Sectors": [
+    {"Loop":[0,1,2,3,4,5,6,7],"Ceiling":4.5},
+    {"Loop":[3,8,9,10,11,12,13,14,15,16,4],"Sky":true,"Floor":-0.5,"Ceiling":5,"FloorMaterial":3,"WallMaterial":1},
+    {"Loop":[6,5,14,18,17,20],"Floor":0.5,"Ceiling":3.5,"WallMaterial":2},
+    {"Loop":[14,13,19,18],"Floor":1,"Ceiling":4,"WallMaterial":3,"FloorMaterial":2}
+  ],
+  "Windows":[{"A":3,"B":4,"Sill":0.85,"Lintel":3.25}],
+  "Sprites":[
+    {"Position":{"X":-4,"Y":3.5},"Image":0},
+    {"Position":{"X":-4.9,"Y":4},"Image":0,"OffsetX":0.1},
+    {"Position":{"X":4,"Y":-1},"Image":2,"Elevation":-0.5},
+    {"Position":{"X":8,"Y":-5},"Image":2,"Elevation":-0.5},
+    {"Position":{"X":10,"Y":4},"Image":2,"Elevation":-0.5},
+    {"Position":{"X":6,"Y":8},"Image":1,"Elevation":1},
+    {"Position":{"X":-10,"Y":-4},"Image":1}
+  ]
+}

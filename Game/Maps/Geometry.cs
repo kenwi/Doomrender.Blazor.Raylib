@@ -1,0 +1,147 @@
+using System.Numerics;
+
+namespace Doomrender;
+
+public static class Geometry
+{
+    private const double Epsilon = 0.00001;
+    private static double Cross(Vector2 a, Vector2 b, Vector2 c) =>
+        ((double)b.X-a.X)*(c.Y-a.Y) - ((double)b.Y-a.Y)*(c.X-a.X);
+
+    private static bool OnSegment(Vector2 p, Vector2 a, Vector2 b) =>
+        Math.Abs(Cross(a,b,p)) < Epsilon && Vector2.Dot(p-a,p-b) <= 0;
+
+    // Boundary points belong to neither interior. Neighbors may share a full edge.
+    public static bool Contains(Level map, Sector sector, Vector2 point)
+    {
+        bool inside = false;
+        foreach (var edge in sector.Edges)
+        {
+            var a = map.Vertices[edge.A];
+            var b = map.Vertices[edge.B];
+            if (OnSegment(point,a,b)) return false;
+            if ((a.Y > point.Y) != (b.Y > point.Y) &&
+                (Cross(a,b,point) > 0) == (b.Y > a.Y)) inside = !inside;
+        }
+        return inside;
+    }
+
+    public static IEnumerable<(Vector2 A, Vector2 B, Vector2 C)> Triangles(Level map, Sector sector)
+    {
+        var points = sector.Loop.Select(i => map.Vertices[i]).ToList();
+        double area = 0;
+        for (int i = 1; i + 1 < points.Count; i++)
+            area += Cross(points[0],points[i],points[i+1]);
+        if (Math.Abs(area) < Epsilon) throw new InvalidDataException("Sector has no area");
+        if (area < 0) points.Reverse();
+
+        // Clip convex ears without removing split points from the editable boundary.
+        while (points.Count >= 3)
+        {
+            int n = points.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var a = points[(i+n-1)%n];
+                var b = points[i];
+                var c = points[(i+1)%n];
+                var turn = Cross(a,b,c);
+                if (turn < -Epsilon) continue;
+                if (turn > Epsilon)
+                {
+                    if (points.Any(p => p != a && p != b && p != c &&
+                        Cross(a,b,p) >= -Epsilon && Cross(b,c,p) >= -Epsilon &&
+                        Cross(c,a,p) >= -Epsilon)) continue;
+                    yield return (a,b,c);
+                }
+                points.RemoveAt(i);
+                break;
+            }
+            if (points.Count == n) throw new InvalidDataException("Invalid polygon");
+        }
+    }
+
+    private static bool Intersects(Level map, Edge e, Edge f)
+    {
+        var a = map.Vertices[e.A];
+        var b = map.Vertices[e.B];
+        var c = map.Vertices[f.A];
+        var d = map.Vertices[f.B];
+        if (a != c && a != d && OnSegment(a,c,d) || b != c && b != d && OnSegment(b,c,d) ||
+            c != a && c != b && OnSegment(c,a,b) || d != a && d != b && OnSegment(d,a,b))
+            return true;
+        return Cross(a,b,c)*Cross(a,b,d) < 0 && Cross(c,d,a)*Cross(c,d,b) < 0;
+    }
+
+    public static void Validate(Level map)
+    {
+        static void Require(bool valid, string message)
+        {
+            if (!valid) throw new InvalidDataException(message);
+        }
+        static bool Bounded(float f) => Math.Abs(f) <= 10000;
+        static bool Valid(Vector2 v) => Bounded(v.X) && Bounded(v.Y);
+        if (map.Version != 1 || map.Vertices == null || map.Sectors == null ||
+            map.Windows == null || map.Sprites == null)
+            throw new InvalidDataException("Unsupported or incomplete map");
+        Require(map.Vertices.Count <= 4096 && map.Sectors.Count <= 1024 &&
+            map.Sprites.Count <= 4096 && map.Windows.Count <= 4096, "Map too large");
+        Require(map.Vertices.All(Valid), "Invalid coordinates");
+        var used = new Dictionary<Vector2,int>();
+        var edges = new Dictionary<Edge,int>();
+        var interiors = new List<Vector2>();
+        foreach (var s in map.Sectors)
+        {
+            if (s?.Loop == null || s.Loop.Count is < 3 or > 1024 ||
+                s.Loop.Distinct().Count() != s.Loop.Count)
+                throw new InvalidDataException("Use at least three distinct corners");
+            Require(Bounded(s.Floor) && Bounded(s.Ceiling) && s.Floor < s.Ceiling,
+                "Ceiling must be above floor");
+            Require(s.WallMaterial is >= 0 and < 4 && s.FloorMaterial is >= 0 and < 4 &&
+                s.CeilingMaterial is >= 0 and < 4, "Unknown material");
+            foreach (int index in s.Loop)
+            {
+                Require((uint)index < map.Vertices.Count, "Missing vertex");
+                var point = map.Vertices[index];
+                Require(used.TryAdd(point,index) || used[point] == index, "Share matching corners");
+            }
+            foreach (var edge in s.Edges)
+            {
+                edges[edge] = edges.GetValueOrDefault(edge)+1;
+                Require(edges[edge] <= 2, "Too many sectors on edge");
+            }
+        }
+        var unique = edges.Keys.ToArray();
+        for (int i = 0; i < unique.Length; i++)
+            for (int j = 0; j < i; j++)
+                Require(!Intersects(map,unique[i],unique[j]), "Edges cross or need splitting");
+
+        foreach (var s in map.Sectors)
+        {
+            var triangles = Triangles(map,s).ToArray();
+            if (triangles.Length == 0) throw new InvalidDataException("Sector too narrow");
+            var first = triangles[0];
+            var center = (first.A+first.B+first.C)/3;
+            // Interior samples also catch identical outlines with no crossing edges.
+            for (int i = 0; i < interiors.Count; i++)
+            {
+                var other = map.Sectors[i];
+                Require(!Contains(map,s,interiors[i]) && !Contains(map,other,center) &&
+                    !s.Loop.Any(v => Contains(map,other,map.Vertices[v])) &&
+                    !other.Loop.Any(v => Contains(map,s,map.Vertices[v])), "Sectors overlap");
+            }
+            interiors.Add(center);
+        }
+        var seen = new HashSet<Edge>();
+        foreach (var w in map.Windows)
+        {
+            if (w == null || !seen.Add(w.Edge) || edges.GetValueOrDefault(w.Edge) != 2)
+                throw new InvalidDataException("A window needs one shared edge");
+            Require(w.Sill < w.Lintel && map.Owners(w.Edge).All(s =>
+                w.Sill >= s.Floor && w.Lintel <= s.Ceiling), "Window must fit both sectors");
+        }
+        foreach (var sprite in map.Sprites)
+            Require(sprite != null && Valid(sprite.Position) && Bounded(sprite.Elevation) &&
+                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY) && sprite.Image is >= 0 and < 3,
+                "Invalid sprite");
+    }
+}

@@ -1,0 +1,277 @@
+using System.Numerics;
+using Raylib_cs;
+using R = Raylib_cs.Raylib;
+
+namespace Doomrender;
+
+public sealed partial class Editor(Level level)
+{
+    public Level Map { get; private set; } = level;
+    public bool PreviewRequested { get; private set; }
+    public bool SaveRequested { get; private set; }
+    public bool LoadRequested { get; private set; }
+
+    private enum Tool { Select, Draw, Sprite }
+    private enum Kind { None, Sector, Edge, Vertex, Sprite }
+    private readonly record struct Hit(Kind Kind, int Id = -1, Edge Edge = default);
+
+    private Tool tool;
+    private Hit selected, hover;
+    private readonly List<Vector2> draft = [];
+    private readonly List<Level> undo = [], redo = [];
+    private int image;
+    private bool grid = true, fit = true, panning, dragging;
+    private Vector2 center, mouse, press, previous;
+    private float zoom = 24;
+    private string message = "";
+    private double expires;
+
+    private const int Header = 60, Footer = 38, Panel = 280;
+    private int Width => R.GetScreenWidth();
+    private int Height => R.GetScreenHeight();
+    private int CanvasWidth => Width - Panel;
+    private Vector2 Origin => new(CanvasWidth / 2f, (Height + Header - Footer) / 2f);
+    private Vector2 Screen(Vector2 point) => Origin + (point - center) * zoom;
+    private Vector2 World(Vector2 point) => center + (point - Origin) / zoom;
+    private bool InCanvas => mouse.X >= 0 && mouse.X < CanvasWidth &&
+                             mouse.Y >= Header && mouse.Y < Height - Footer;
+    private static bool Shift => R.IsKeyDown(KeyboardKey.LeftShift) || R.IsKeyDown(KeyboardKey.RightShift);
+    private static bool Key(KeyboardKey key) => R.IsKeyPressed(key);
+
+    public void Notify(string message)
+    {
+        this.message = message;
+        expires = R.GetTime() + 5;
+    }
+
+    public void Replace(Level map)
+    {
+        Map = map;
+        undo.Clear();
+        redo.Clear();
+        ChangeTool(Tool.Select);
+        panning = false;
+        fit = true;
+        message = "";
+    }
+
+    private void ChangeTool(Tool next)
+    {
+        tool = next;
+        dragging = false;
+        selected = hover = default;
+        draft.Clear();
+    }
+
+    private void Frame()
+    {
+        fit = false;
+        Vector2 min = new(-1), max = new(1);
+        if (Map.Vertices.Count > 0)
+        {
+            min = max = Map.Vertices[0];
+            foreach (var p in Map.Vertices)
+            {
+                min = Vector2.Min(min, p);
+                max = Vector2.Max(max, p);
+            }
+        }
+        center = (min + max) / 2;
+        zoom = Math.Clamp(MathF.Min((CanvasWidth - 96) / Math.Max(8, max.X - min.X),
+            (Height - Header - Footer - 96) / Math.Max(8, max.Y - min.Y)), 2, 120);
+    }
+
+    // Keep the live map valid even during a drag. Only its ghost moves until release.
+    private bool Edit(Action change)
+    {
+        var before = Level.Parse(Map.Json());
+        try
+        {
+            change();
+            Geometry.Validate(Map);
+        }
+        catch (InvalidDataException ex)
+        {
+            Map = before;
+            Notify(ex.Message);
+            return false;
+        }
+        if (undo.Count == 80) undo.RemoveAt(0);
+        undo.Add(before);
+        redo.Clear();
+        message = "";
+        return true;
+    }
+
+    private void History(List<Level> from, List<Level> to)
+    {
+        if (from.Count == 0) return;
+        to.Add(Map);
+        Map = from[^1];
+        from.RemoveAt(from.Count - 1);
+        ChangeTool(Tool.Select);
+        message = "";
+    }
+
+    private static Vector2 Project(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var d = b - a;
+        return a + d * Math.Clamp(Vector2.Dot(p - a, d) / d.LengthSquared(), 0, 1);
+    }
+
+    private int NearestVertex(int except = -1)
+    {
+        int index = -1;
+        float best = 9 * 9;
+        for (int i = 0; i < Map.Vertices.Count; i++)
+        {
+            float d = Vector2.DistanceSquared(mouse, Screen(Map.Vertices[i]));
+            if (i == except || d >= best) continue;
+            best = d;
+            index = i;
+        }
+        return index;
+    }
+
+    private Vector2 Target()
+    {
+        if (tool == Tool.Draw && draft.Count > 0 && Vector2.Distance(mouse, Screen(draft[0])) < 10)
+            return draft[0];
+        if (tool == Tool.Draw || (dragging && selected.Kind == Kind.Vertex))
+        {
+            int index = NearestVertex(dragging ? selected.Id : -1);
+            if (index >= 0) return Map.Vertices[index];
+        }
+        var p = World(mouse);
+        return grid && !Shift ? new(MathF.Round(p.X * 2) / 2, MathF.Round(p.Y * 2) / 2) : p;
+    }
+
+    private Hit Pick()
+    {
+        int v = NearestVertex();
+        if (v >= 0) return new(Kind.Vertex, v);
+        for (int i = Map.Sprites.Count - 1; i >= 0; i--)
+            if (Vector2.Distance(mouse, Screen(Map.Sprites[i].Position)) <= 11)
+                return new(Kind.Sprite, i);
+
+        var point = World(mouse);
+        Hit hit = default;
+        float best = 7;
+        for (int i = 0; i < Map.Sectors.Count; i++)
+        {
+            var sector = Map.Sectors[i];
+            foreach (var edge in sector.Edges)
+            {
+                var p = Project(point, Map.Vertices[edge.A], Map.Vertices[edge.B]);
+                float d = Vector2.Distance(point, p) * zoom;
+                if (d >= best) continue;
+                best = d;
+                hit = new(Kind.Edge, Edge: edge);
+            }
+            if (hit.Kind == Kind.None && Geometry.Contains(Map, sector, point))
+                hit = new(Kind.Sector, i);
+        }
+        return hit;
+    }
+
+    public void Update()
+    {
+        PreviewRequested = SaveRequested = LoadRequested = false;
+        previous = mouse;
+        mouse = R.GetMousePosition();
+        if (fit) Frame();
+        bool left = R.IsMouseButtonPressed(MouseButton.Left);
+        bool cancel = Key(KeyboardKey.Escape) || R.IsMouseButtonPressed(MouseButton.Right);
+        if (cancel)
+        {
+            if (dragging) dragging = false;
+            else if (draft.Count > 0) draft.Clear();
+            else ChangeTool(Tool.Select);
+            return;
+        }
+        if (dragging)
+        {
+            if (!R.IsMouseButtonDown(MouseButton.Left))
+            {
+                if (InCanvas && Vector2.Distance(mouse, press) > 3) Move(Target());
+                dragging = false;
+            }
+            return;
+        }
+        bool pan = R.IsMouseButtonDown(MouseButton.Middle) ||
+                   (R.IsKeyDown(KeyboardKey.Space) && R.IsMouseButtonDown(MouseButton.Left));
+        if (pan && (panning || InCanvas))
+        {
+            if (panning) center -= (mouse - previous) / zoom;
+            panning = true;
+            return;
+        }
+        panning = false;
+        if (InCanvas)
+        {
+            float wheel = R.GetMouseWheelMove();
+            if (wheel != 0)
+            {
+                var anchor = World(mouse);
+                zoom = Math.Clamp(zoom * MathF.Pow(1.15f, wheel), 2, 160);
+                center += anchor - World(mouse);
+            }
+        }
+        hover = InCanvas && tool == Tool.Select ? Pick() : default;
+        if (left && !InCanvas)
+        {
+            Interface(false);
+            return;
+        }
+        if (R.IsKeyDown(KeyboardKey.LeftControl) || R.IsKeyDown(KeyboardKey.RightControl))
+        {
+            if (Key(KeyboardKey.Z))
+            {
+                if (Shift) History(redo, undo);
+                else if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
+                else History(undo, redo);
+            }
+            if (Key(KeyboardKey.Y)) History(redo, undo);
+            if (Key(KeyboardKey.S)) SaveRequested = true;
+            if (Key(KeyboardKey.O)) LoadRequested = true;
+            return;
+        }
+        if (Key(KeyboardKey.F)) Frame();
+        if (Key(KeyboardKey.G)) grid = !grid;
+        if (Key(KeyboardKey.V)) ChangeTool(Tool.Select);
+        if (Key(KeyboardKey.D)) ChangeTool(Tool.Draw);
+        if (Key(KeyboardKey.B)) ChangeTool(Tool.Sprite);
+        if (Key(KeyboardKey.Backspace) && draft.Count > 0) draft.RemoveAt(draft.Count - 1);
+        if (Key(KeyboardKey.Enter) && tool == Tool.Draw) { ClosePolygon(); return; }
+        if (Key(KeyboardKey.Delete)) { DeleteSelection(); return; }
+        if (Key(KeyboardKey.I) && hover.Kind == Kind.Edge)
+        {
+            Split(hover.Edge, World(mouse));
+            return;
+        }
+        if (!left || !InCanvas) return;
+        switch (tool)
+        {
+            case Tool.Draw:
+                var point = Target();
+                if (draft.Count > 0 && point == draft[0]) ClosePolygon();
+                else if (draft.Contains(point)) Notify("This corner is already in the outline.");
+                else draft.Add(point);
+                break;
+            case Tool.Sprite:
+                var position = Target();
+                float floor = Map.Sectors.FirstOrDefault(s => Geometry.Contains(Map,s,position))?.Floor ?? 0;
+                if (Edit(() => Map.Sprites.Add(new Sprite { Position = position, Image = image, Elevation = floor })))
+                {
+                    ChangeTool(Tool.Select);
+                    selected = new(Kind.Sprite, Map.Sprites.Count - 1);
+                }
+                break;
+            default:
+                selected = hover;
+                dragging = selected.Kind is Kind.Vertex or Kind.Sprite;
+                press = mouse;
+                break;
+        }
+    }
+}

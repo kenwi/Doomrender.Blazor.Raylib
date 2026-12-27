@@ -1,0 +1,153 @@
+using System.Numerics;
+
+namespace Doomrender;
+
+public sealed partial class Editor
+{
+    private void ClosePolygon()
+    {
+        if (draft.Count < 3)
+        {
+            Notify("Place at least three corners before closing.");
+            return;
+        }
+        if (!Edit(() =>
+        {
+            var sector = new Sector();
+            foreach (var point in draft)
+            {
+                int id = Map.Vertices.IndexOf(point);
+                if (id < 0)
+                {
+                    id = Map.Vertices.Count;
+                    Map.Vertices.Add(point);
+                }
+                sector.Loop.Add(id);
+            }
+            Map.Sectors.Add(sector);
+        })) return;
+        ChangeTool(Tool.Select);
+        selected = new(Kind.Sector, Map.Sectors.Count - 1);
+    }
+
+    private void Split(Edge edge, Vector2 point)
+    {
+        var a = Map.Vertices[edge.A];
+        var b = Map.Vertices[edge.B];
+        var cut = Project(point, a, b);
+        if (cut == a || cut == b)
+        {
+            Notify("Split between the two endpoints.");
+            return;
+        }
+        int id = Map.Vertices.Count;
+        if (!Edit(() =>
+        {
+            Map.Vertices.Add(cut);
+            foreach (var sector in Map.Owners(edge).ToArray())
+            {
+                var loop = sector.Loop;
+                int i = loop.IndexOf(edge.A);
+                // Insert after the leading endpoint, including the closing segment.
+                loop.Insert(loop[(i + 1) % loop.Count] == edge.B ? i + 1 : i, id);
+            }
+            if (Map.Opening(edge) is { } window)
+            {
+                Map.Windows.Remove(window);
+                Map.Windows.Add(window with { B = id });
+                Map.Windows.Add(window with { A = id });
+            }
+        })) return;
+        selected = new(Kind.Vertex, id);
+        hover = default;
+        Notify("Segment split");
+    }
+
+    private void Move(Vector2 point)
+    {
+        int id = selected.Id;
+        if (selected.Kind == Kind.Sprite)
+        {
+            if (Map.Sprites[id].Position != point) Edit(() => Map.Sprites[id].Position = point);
+            return;
+        }
+        if (selected.Kind != Kind.Vertex || Map.Vertices[id] == point) return;
+        int match = Map.Vertices.IndexOf(point);
+        if (match < 0)
+        {
+            Edit(() => Map.Vertices[id] = point);
+            return;
+        }
+        if (Edit(() =>
+        {
+            foreach (var sector in Map.Sectors)
+            {
+                int i = sector.Loop.IndexOf(id);
+                if (i >= 0) sector.Loop[i] = match;
+            }
+            Map.Windows = Map.Windows.ConvertAll(w => w with
+            {
+                A = w.A == id ? match : w.A,
+                B = w.B == id ? match : w.B
+            });
+            CompactVertices();
+        }))
+            selected = new(Kind.Vertex, Map.Vertices.IndexOf(point));
+    }
+
+    private void CompactVertices()
+    {
+        var used = Map.Sectors.SelectMany(s => s.Loop).Distinct().Order().ToArray();
+        var ids = new int[Map.Vertices.Count];
+        for (int i = 0; i < used.Length; i++) ids[used[i]] = i;
+        Map.Vertices = used.Select(i => Map.Vertices[i]).ToList();
+        foreach (var sector in Map.Sectors) sector.Loop = sector.Loop.ConvertAll(i => ids[i]);
+        Map.Windows = Map.Windows.ConvertAll(w => w with { A = ids[w.A], B = ids[w.B] });
+    }
+
+    private void DeleteSelection()
+    {
+        if (selected.Kind == Kind.None) return;
+        if (!Edit(() =>
+        {
+            switch (selected.Kind)
+            {
+                case Kind.Sprite:
+                    Map.Sprites.RemoveAt(selected.Id);
+                    return;
+                case Kind.Edge:
+                    if (Map.Windows.RemoveAll(w => w.Edge == selected.Edge) == 0)
+                        throw new InvalidDataException("Select a corner or sector to remove geometry.");
+                    return;
+                case Kind.Sector:
+                    Map.Sectors.RemoveAt(selected.Id);
+                    break;
+                case Kind.Vertex:
+                    foreach (var sector in Map.Sectors) sector.Loop.Remove(selected.Id);
+                    break;
+            }
+            Map.Windows.RemoveAll(w => Map.Owners(w.Edge).Count() != 2);
+            CompactVertices();
+        })) return;
+        selected = hover = default;
+        Notify("Removed  /  Ctrl+Z to undo");
+    }
+
+    private void ToggleWindow(Edge edge)
+    {
+        if (Map.Opening(edge) != null)
+        {
+            DeleteSelection();
+            return;
+        }
+        var owners = Map.Owners(edge).ToArray();
+        float low = owners.Max(s => s.Floor), high = owners.Min(s => s.Ceiling);
+        if (owners.Length != 2 || high <= low)
+        {
+            Notify("A window requires overlapping sector heights.");
+            return;
+        }
+        float inset = Math.Min(1, (high - low) / 4);
+        Edit(() => Map.Windows.Add(new(edge.A, edge.B, low + inset, high - inset)));
+    }
+}

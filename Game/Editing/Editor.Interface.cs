@@ -1,0 +1,216 @@
+using Raylib_cs;
+using R = Raylib_cs.Raylib;
+
+namespace Doomrender;
+
+public sealed partial class Editor
+{
+    private static readonly Color Ink = new(14, 19, 25, 255);
+    private static readonly Color Surface = new(23, 30, 39, 255);
+    private static readonly Color Raised = new(34, 44, 55, 255);
+    private static readonly Color Line = new(52, 66, 79, 255);
+    private static readonly Color Text = new(229, 234, 236, 255);
+    private static readonly Color Muted = new(150, 169, 184, 255);
+    private static readonly Color Amber = new(255, 183, 78, 255);
+    private static readonly Color Aqua = new(92, 220, 213, 255);
+    private static readonly string[] Materials = ["Brick", "Slate", "Steel", "Sand"];
+    private static readonly string[] Images = ["Barrel", "Beacon", "Pine"];
+
+    private static void Label(string value, int x, int y, Color color, int size = 16) =>
+        R.DrawText(value, x, y, size, color);
+
+    // Input and drawing walk the same layout, so hit boxes follow the rendered controls.
+    private void Interface(bool draw)
+    {
+        bool Button(int left, int top, int width, string title, bool active = false, bool enabled = true)
+        {
+            bool hot = enabled && mouse.X >= left && mouse.X < left + width &&
+                       mouse.Y >= top && mouse.Y < top + 32;
+            if (!draw) return hot;
+            R.DrawRectangle(left, top, width, 32, active ? Amber : hot ? Line : Raised);
+            if (hot) R.DrawRectangle(left, top + 30, width, 2, Amber);
+            Label(title, left + (width - R.MeasureText(title, 16)) / 2, top + 8,
+                !enabled ? Muted : active ? Ink : Text);
+            return false;
+        }
+
+        if (draw)
+        {
+            R.DrawRectangle(0, 0, Width, Header, Surface);
+            R.DrawRectangle(0, Header - 1, Width, 1, Line);
+            R.DrawRectangle(18, 16, 4, 28, Amber);
+            Label("DOOMRENDER", 32, 20, Text, 20);
+            R.DrawRectangle(CanvasWidth, Header, Panel, Height - Header, Surface);
+            R.DrawRectangle(CanvasWidth, Header, 1, Height - Header, Line);
+        }
+        if (Button(192, 14, 96, "V  Select", tool == Tool.Select)) ChangeTool(Tool.Select);
+        if (Button(294, 14, 90, "D  Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
+        if (Button(390, 14, 94, "B  Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
+        if (Button(504, 14, 80, "G  Grid", grid)) grid = !grid;
+        if (Button(590, 14, 72, "F  Fit")) Frame();
+        if (Button(682, 14, 66, "Undo", enabled: draft.Count > 0 || undo.Count > 0))
+        {
+            if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
+            else History(undo, redo);
+        }
+        if (Button(754, 14, 66, "Redo", enabled: redo.Count > 0)) History(redo, undo);
+        if (Button(Width - 390, 14, 72, "New") && Edit(() => Map = new Level()))
+        {
+            ChangeTool(Tool.Select);
+            Frame();
+            Notify("Blank map  /  Ctrl+Z to restore");
+        }
+        if (Button(Width - 312, 14, 72, "Open")) LoadRequested = true;
+        if (Button(Width - 234, 14, 72, "Save")) SaveRequested = true;
+        if (Button(Width - 148, 14, 130, "P   3D VIEW", true)) PreviewRequested = true;
+        if (!draw && mouse.Y < Header) return;
+
+        int x = CanvasWidth + 18, y = Header + 86;
+        const int span = Panel - 36;
+        void Note(string note, bool highlight = false)
+        {
+            if (draw) Label(note, x, y, highlight ? Amber : Muted, 15);
+            y += 26;
+        }
+        void ActionRow(string title, Action action, bool active = false)
+        {
+            if (Button(x, y, span, title, active)) action();
+            y += 42;
+        }
+        void Step(string title, string value, Action<int> adjust)
+        {
+            if (draw)
+            {
+                Label(title, x, y + 8, Muted);
+                Label(value, x + 169 - R.MeasureText(value, 16) / 2, y + 8, Text);
+            }
+            if (Button(x + 94, y, 30, "-")) adjust(-1);
+            if (Button(x + span - 30, y, 30, "+")) adjust(1);
+            y += 42;
+        }
+        void Number(string name, float value, Action<float> set, float amount = .25f) =>
+            Step(name, $"{value:0.##}", d => Edit(() => set(value + d * amount)));
+        void Choice(string name, string[] options, int value, Action<int> set) =>
+            Step(name, options[value], d => set((value + d + options.Length) % options.Length));
+
+        if (draw)
+        {
+            Label("INSPECTOR", x, Header + 16, Amber, 14);
+            string title = tool switch
+            {
+                Tool.Draw => "New sector",
+                Tool.Sprite => "Place sprite",
+                _ => selected.Kind switch
+                {
+                    Kind.None => "Map overview",
+                    Kind.Edge => $"Edge {selected.Edge.A} : {selected.Edge.B}",
+                    _ => $"{selected.Kind} {selected.Id:00}"
+                }
+            };
+            Label(title, x, Header + 39, Text, 22);
+            R.DrawRectangle(x, Header + 71, span, 1, Line);
+        }
+        if (tool == Tool.Draw)
+        {
+            Note($"{draft.Count} corners placed", true);
+            Note("Click to add a corner.");
+            Note("Reuse vertices to join rooms.");
+            Note("Click first corner to close.");
+            y += 10;
+            ActionRow("Enter   Close sector", ClosePolygon, true);
+            ActionRow("Cancel", () => ChangeTool(Tool.Select));
+        }
+        else if (tool == Tool.Sprite)
+        {
+            Choice("Image", Images, image, id => image = id);
+            Note("Click on the map to place.");
+        }
+        else switch (selected.Kind)
+        {
+            case Kind.Sector:
+                var s = Map.Sectors[selected.Id];
+                Number("Floor", s.Floor, v => s.Floor = v);
+                Number("Ceiling", s.Ceiling, v => s.Ceiling = v);
+                ActionRow(s.Sky ? "Sky   ON" : "Sky   OFF", () => Edit(() => s.Sky = !s.Sky), s.Sky);
+                Note("MATERIALS", true);
+                Choice("Walls", Materials, s.WallMaterial, v => Edit(() => s.WallMaterial = v));
+                Choice("Floor", Materials, s.FloorMaterial, v => Edit(() => s.FloorMaterial = v));
+                Choice("Ceiling", Materials, s.CeilingMaterial, v => Edit(() => s.CeilingMaterial = v));
+                ActionRow("Delete sector", DeleteSelection);
+                break;
+            case Kind.Edge:
+                var edge = selected.Edge;
+                var a = Map.Vertices[edge.A];
+                var b = Map.Vertices[edge.B];
+                bool shared = Map.Owners(edge).Count() == 2;
+                Note($"{(shared ? "Shared" : "Exterior")}  /  {(a - b).Length():0.##} units");
+                ActionRow("Split at midpoint", () => Split(edge, (a + b) / 2));
+                Note("Hover + I to split anywhere.");
+                y += 12;
+                if (!shared) Note("Windows need a shared edge.");
+                else if (Map.Opening(edge) is { } w)
+                {
+                    int index = Map.Windows.IndexOf(w);
+                    Note("WINDOW", true);
+                    Number("Sill", w.Sill, v => Map.Windows[index] = w with { Sill = v }, .1f);
+                    Number("Lintel", w.Lintel, v => Map.Windows[index] = w with { Lintel = v }, .1f);
+                    ActionRow("Remove window", DeleteSelection);
+                }
+                else ActionRow("Add window", () => ToggleWindow(edge), true);
+                break;
+            case Kind.Vertex:
+                var p = Map.Vertices[selected.Id];
+                Note($"X  {p.X:0.##}      Y  {p.Y:0.##}", true);
+                Note("Drag to move this corner.");
+                Note("Drop on a vertex to join.");
+                ActionRow("Delete vertex", DeleteSelection);
+                break;
+            case Kind.Sprite:
+                var sprite = Map.Sprites[selected.Id];
+                Choice("Image", Images, sprite.Image, v => Edit(() => sprite.Image = v));
+                Number("Offset X", sprite.OffsetX, v => sprite.OffsetX = v, .1f);
+                Number("Offset Y", sprite.OffsetY, v => sprite.OffsetY = v, .1f);
+                Number("Elevation", sprite.Elevation, v => sprite.Elevation = v, .1f);
+                Note("Drag marker to reposition.");
+                ActionRow("Delete sprite", DeleteSelection);
+                break;
+            default:
+                Note($"{Map.Sectors.Count} sectors     {Map.Vertices.Count} vertices");
+                Note($"{Map.Sprites.Count} sprites      {Map.Windows.Count} window{(Map.Windows.Count == 1 ? "" : "s")}");
+                y += 18;
+                Note("SELECT TO EDIT", true);
+                Note("Interior   /   heights, surfaces");
+                Note("Edge       /   split, window");
+                Note("Corner    /   drag to reshape");
+                Note("Sprite     /   image, offsets");
+                y += 14;
+                Note("LINE KEY", true);
+                if (draw)
+                    foreach (var (color, name) in new[] { (Muted, "Wall"), (Aqua, "Shared"), (Amber, "Window") })
+                    {
+                        R.DrawRectangle(x, y + 6, 30, 3, color);
+                        Label(name, x + 42, y, Text, 15);
+                        y += 25;
+                    }
+                break;
+        }
+        if (!draw) return;
+        int bottom = Height - Footer;
+        R.DrawRectangle(x, bottom - 98, span, 1, Line);
+        Label("NAVIGATION", x, bottom - 82, Amber, 14);
+        Label("Wheel   Zoom     MMB   Pan", x, bottom - 56, Text, 15);
+        Label("Shift   Free     Esc   Cancel", x, bottom - 32, Text, 15);
+        R.DrawRectangle(0, bottom, Width, Footer, Raised);
+        Label(grid && !Shift ? "SNAP  0.5" : "FREE", 18, bottom + 11, Amber);
+        var pos = Target();
+        Label(InCanvas ? $"X {pos.X:0.##}    Y {pos.Y:0.##}" : "MAP", 130, bottom + 11, Text);
+        string hint = dragging ? "Release to apply   /   Right click to cancel" : tool switch
+        {
+            Tool.Draw => "Enter   Close     Backspace   Remove last     Esc   Cancel",
+            Tool.Sprite => "Click   Place sprite     Esc   Cancel",
+            _ => "Drag   Vertex or sprite     I   Split edge     Del   Remove"
+        };
+        Label(hint, 350, bottom + 11, Muted);
+        Label("Ctrl+S   Save     Ctrl+O   Open", x, bottom + 11, Text, 15);
+    }
+}

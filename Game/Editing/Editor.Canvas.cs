@@ -1,0 +1,182 @@
+using System.Numerics;
+using Raylib_cs;
+using R = Raylib_cs.Raylib;
+
+namespace Doomrender;
+
+public sealed partial class Editor
+{
+    public void Draw()
+    {
+        R.ClearBackground(Ink);
+        R.BeginScissorMode(0, Header, CanvasWidth, Height - Header - Footer);
+        for (int i = 0; i < Map.Sectors.Count; i++)
+            DrawSector(i);
+        if (grid) DrawGrid();
+
+        var windows = Map.Windows.Select(w => w.Edge).ToHashSet();
+        var edges = new Dictionary<Edge, int>();
+        for (int i = 0; i < Map.Sectors.Count; i++)
+            foreach (var edge in Map.Sectors[i].Edges)
+                edges[edge] = edges.GetValueOrDefault(edge) + 1;
+        foreach (var (edge, count) in edges)
+        {
+            var a = Screen(Map.Vertices[edge.A]);
+            var b = Screen(Map.Vertices[edge.B]);
+            var hit = new Hit(Kind.Edge, Edge: edge);
+            var color = count == 2 ? Aqua : Muted;
+            if (windows.Contains(edge))
+            {
+                var normal = Vector2.Normalize(new Vector2(a.Y - b.Y, b.X - a.X)) * 3;
+                R.DrawLineEx(a + normal, b + normal, 2, Amber);
+                R.DrawLineEx(a - normal, b - normal, 2, Amber);
+                color = Ink;
+            }
+            R.DrawLineEx(a, b, selected == hit || hover == hit ? 4 : 2,
+                selected == hit ? Amber : hover == hit ? Text : color);
+        }
+
+        for (int i = 0; i < Map.Vertices.Count; i++)
+        {
+            var hit = new Hit(Kind.Vertex, i);
+            var v = Screen(Map.Vertices[i]);
+            Corner(v, selected == hit ? Amber : Text, selected == hit || hover == hit ? 6 : 3);
+        }
+        for (int i = 0; i < Map.Sprites.Count; i++)
+        {
+            var hit = new Hit(Kind.Sprite, i);
+            var sprite = Map.Sprites[i];
+            Marker(Screen(sprite.Position), sprite.Image, selected == hit, hover == hit);
+        }
+        DrawInteraction();
+        if (message.Length > 0 && R.GetTime() < expires)
+        {
+            int w = Math.Min(CanvasWidth - 40, R.MeasureText(message, 18) + 32);
+            int left = (CanvasWidth - w) / 2, top = Height - Footer - 60;
+            R.DrawRectangle(left, top, w, 40, Ink);
+            R.DrawRectangle(left, top, 4, 40, Amber);
+            Label(message, left + 16, top + 11, Text, 18);
+        }
+        R.EndScissorMode();
+        Interface(true);
+    }
+
+    private void DrawGrid()
+    {
+        float spacing = zoom / 2;
+        while (spacing < 10) spacing *= 2;
+        var zero = Screen(Vector2.Zero);
+        Color Tone(int index) => index == 0 ? new Color(124, 156, 176, 88) :
+            new Color(125, 150, 174, index % 4 == 0 ? 42 : 17);
+        for (int i = (int)MathF.Ceiling(-zero.X / spacing); zero.X + i * spacing < CanvasWidth; i++)
+        {
+            int x = (int)(zero.X + i * spacing);
+            R.DrawLine(x, Header, x, Height - Footer, Tone(i));
+        }
+        for (int i = (int)MathF.Ceiling((Header - zero.Y) / spacing); zero.Y + i * spacing < Height - Footer; i++)
+        {
+            int y = (int)(zero.Y + i * spacing);
+            R.DrawLine(0, y, CanvasWidth, y, Tone(i));
+        }
+    }
+
+    private void DrawSector(int id)
+    {
+        var sector = Map.Sectors[id];
+        var hit = new Hit(Kind.Sector, id);
+        var fill = selected == hit ? new Color(86, 64, 41, 255) :
+            hover == hit ? new Color(50, 69, 83, 255) :
+            sector.Sky ? new Color(25, 52, 62, 255) : Raised;
+        float largest = 0;
+        Vector2 anchor = default;
+        foreach (var (a, b, c) in Geometry.Triangles(Map, sector))
+        {
+            // Geometry emits positive signed area. Raylib expects the opposite winding.
+            R.DrawTriangle(Screen(a), Screen(c), Screen(b), fill);
+            float area = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+            if (area <= largest) continue;
+            largest = area;
+            anchor = (a + b + c) / 3;
+        }
+        if (largest * zoom * zoom < 3200) return;
+        var p = Screen(anchor);
+        string name = $"S{id:00}" + (sector.Sky ? "  SKY" : "");
+        string heights = $"{sector.Floor:0.##} / {sector.Ceiling:0.##}";
+        Label(name, (int)p.X - R.MeasureText(name, 16) / 2, (int)p.Y - 17,
+            hit == selected ? Amber : sector.Sky ? Aqua : Text);
+        Label(heights, (int)p.X - R.MeasureText(heights, 14) / 2, (int)p.Y + 3, Muted, 14);
+    }
+
+    private static void Corner(Vector2 p, Color color, int size)
+    {
+        int x = (int)p.X - size, y = (int)p.Y - size;
+        R.DrawRectangle(x - 1, y - 1, size * 2 + 2, size * 2 + 2, Ink);
+        R.DrawRectangle(x, y, size * 2, size * 2, color);
+    }
+
+    private static void Marker(Vector2 p, int type, bool active, bool hot)
+    {
+        var color = type switch
+        {
+            0 => new Color(232, 135, 98, 255),
+            1 => new Color(255, 226, 116, 255),
+            _ => new Color(113, 212, 151, 255)
+        };
+        R.DrawCircleV(p, active || hot ? 13 : 10, active ? Amber : hot ? Text : color);
+        R.DrawCircleV(p, 8, Ink);
+        int x = (int)p.X, y = (int)p.Y;
+        switch (type)
+        {
+            case 0:
+                R.DrawRectangle(x - 4, y - 5, 8, 10, color);
+                R.DrawRectangle(x - 4, y - 1, 8, 2, Ink);
+                break;
+            case 1:
+                R.DrawCircleV(p, 4, color);
+                break;
+            default:
+                R.DrawTriangle(new(x, y - 6), new(x - 5, y + 3), new(x + 5, y + 3), color);
+                R.DrawRectangle(x - 1, y + 3, 2, 3, color);
+                break;
+        }
+    }
+
+    private void DrawInteraction()
+    {
+        if (tool == Tool.Draw)
+        {
+            for (int i = 0; i < draft.Count; i++)
+            {
+                var v = Screen(draft[i]);
+                if (i > 0) R.DrawLineEx(Screen(draft[i - 1]), v, 2, Amber);
+                Corner(v, Amber, i == 0 ? 6 : 4);
+            }
+        }
+        if (!InCanvas || panning) return;
+        var target = Target();
+        var point = Screen(target);
+        if (dragging && selected.Kind == Kind.Vertex)
+        {
+            foreach (var sector in Map.Sectors)
+                foreach (var edge in sector.Edges)
+                    if (edge.A == selected.Id || edge.B == selected.Id)
+                        R.DrawLineEx(point, Screen(Map.Vertices[edge.A == selected.Id ? edge.B : edge.A]), 2, Amber);
+            Corner(point, Amber, 5);
+        }
+        else if (dragging || tool == Tool.Sprite)
+            Marker(point, dragging ? Map.Sprites[selected.Id].Image : image, true, false);
+        else if (tool == Tool.Draw)
+        {
+            if (draft.Count > 0) R.DrawLineEx(Screen(draft[^1]), point, 2, Amber);
+            if (draft.Count > 1) R.DrawLineEx(point, Screen(draft[0]), 1, Muted);
+            Corner(point, Text, 4);
+        }
+        else return;
+        string caption = draft.Count > 2 && target == draft[0] ? "CLOSE" : $"{target.X:0.##}, {target.Y:0.##}";
+        int width = R.MeasureText(caption, 14) + 16;
+        int x = Math.Min((int)point.X + 16, CanvasWidth - width - 6);
+        int y = Math.Max(Header + 6, (int)point.Y - 34);
+        R.DrawRectangle(x, y, width, 24, Ink);
+        Label(caption, x + 8, y + 5, Amber, 14);
+    }
+}
