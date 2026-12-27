@@ -70,7 +70,7 @@ public sealed partial class Editor(Level level)
     public void Notify(string message)
     {
         this.message = message;
-        expires = R.GetTime() + 5;
+        expires = R.IsWindowReady() ? R.GetTime() + 5 : 0;
     }
 
     private void ChangeTool(Tool next)
@@ -120,6 +120,12 @@ public sealed partial class Editor(Level level)
         redo.Clear();
         message = "";
         return true;
+    }
+
+    internal void Undo()
+    {
+        if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
+        else History(undo, redo);
     }
 
     private void History(List<Level> from, List<Level> to)
@@ -288,8 +294,7 @@ public sealed partial class Editor(Level level)
             if (Key(KeyboardKey.Z))
             {
                 if (Shift) History(redo, undo);
-                else if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
-                else History(undo, redo);
+                else Undo();
             }
             if (Key(KeyboardKey.Y)) History(redo, undo);
             if (Key(KeyboardKey.S))
@@ -323,10 +328,7 @@ public sealed partial class Editor(Level level)
         switch (tool)
         {
             case Tool.Draw:
-                var point = Target();
-                if (draft.Count > 0 && point == draft[0]) ClosePolygon();
-                else if (draft.Contains(point)) Notify("This corner is already in the outline.");
-                else draft.Add(point);
+                DrawPoint(Target());
                 break;
             case Tool.Sprite:
                 var position = Target();

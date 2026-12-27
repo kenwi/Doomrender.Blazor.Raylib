@@ -4,6 +4,63 @@ namespace Doomrender;
 
 public sealed partial class Editor
 {
+    private int SplitCandidate(Vector2 end)
+    {
+        if (draft.Count == 0 || draft.Contains(end)) return -1;
+        int last = Map.Vertices.IndexOf(end);
+        if (last < 0) return -1;
+        int first = Map.Vertices.IndexOf(draft[0]);
+        if (first < 0) return -1;
+
+        return Map.Sectors.FindIndex(sector =>
+        {
+            if (!sector.Loop.Contains(first) || !sector.Loop.Contains(last)) return false;
+            for (int i = 1; i < draft.Count; i++)
+                if (!Geometry.Contains(Map,sector,draft[i]) ||
+                    !Geometry.InteriorSegment(Map,sector,draft[i-1],draft[i])) return false;
+            return Geometry.InteriorSegment(Map,sector,draft[^1],end);
+        });
+    }
+
+    internal void DrawPoint(Vector2 point)
+    {
+        if (draft.Count > 0 && point == draft[0]) { ClosePolygon(); return; }
+        if (draft.Contains(point)) { Notify("This corner is already in the outline."); return; }
+        int index = SplitCandidate(point);
+        if (index < 0) { draft.Add(point); return; }
+
+        if (!Edit(() =>
+        {
+            var sector = Map.Sectors[index];
+            var loop = sector.Loop;
+            int start = loop.IndexOf(Map.Vertices.IndexOf(draft[0]));
+            int end = loop.IndexOf(Map.Vertices.IndexOf(point));
+            var path = new List<int>();
+            for (int i = 1; i < draft.Count; i++)
+            {
+                path.Add(Map.Vertices.Count);
+                Map.Vertices.Add(draft[i]);
+            }
+            if (start > end)
+            {
+                (start,end) = (end,start);
+                path.Reverse();
+            }
+
+            // Keep the original winding and share the cut in opposite directions.
+            // Adjacent placement preserves owner order for signed window depths.
+            sector.Loop = [.. loop.Take(start+1), .. path, .. loop.Skip(end)];
+            path.Reverse();
+            Map.Sectors.Insert(index+1,sector with
+            {
+                Loop = [.. loop.GetRange(start,end-start+1), .. path]
+            });
+        })) return;
+        ChangeTool(Tool.Select);
+        selected = new(Kind.Sector,index+1);
+        Notify("Sector split  /  Ctrl+Z to undo");
+    }
+
     private void ClosePolygon()
     {
         if (draft.Count < 3)

@@ -28,6 +28,10 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
   Backspace removes the last point. Escape or right-click cancels.
   Use both endpoints of an existing edge to join a new room. Crossings, partial
   overlaps and stacked rooms are invalid. Floors and ceilings are flat.
+- To divide a sector, press **D** and click an existing boundary vertex.
+  Optionally add bends inside the sector. Hover another boundary vertex until
+  **SPLIT** appears, then click it. Both sides inherit the original properties;
+  the new sector is selected. **Ctrl+Z** undoes the whole cut.
 - Hover an edge and press **I** to split it at the pointer, or select it for a midpoint split.
   Split twice to define the width of a window. Select the middle shared segment,
   add a window and adjust its sill and lintel. Both heights must fit both rooms.

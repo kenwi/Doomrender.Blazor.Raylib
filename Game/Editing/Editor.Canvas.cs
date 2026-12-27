@@ -214,6 +214,7 @@ public sealed partial class Editor
         if (!InCanvas || panning) return;
         var target = Target();
         var point = Screen(target);
+        bool split = tool == Tool.Draw && SplitCandidate(target) >= 0;
         if (dragging && selected.Kind == Kind.Vertex)
         {
             foreach (var sector in Map.Sectors)
@@ -226,12 +227,12 @@ public sealed partial class Editor
             Marker(point, dragging ? Map.Sprites[selected.Id].Image : image, true, false);
         else if (tool == Tool.Draw)
         {
-            if (draft.Count > 0) R.DrawLineEx(Screen(draft[^1]), point, 2, Amber);
-            if (draft.Count > 1) R.DrawLineEx(point, Screen(draft[0]), 1, Muted);
+            if (draft.Count > 0) R.DrawLineEx(Screen(draft[^1]), point, 2, split ? Aqua : Amber);
+            if (!split && draft.Count > 1) R.DrawLineEx(point, Screen(draft[0]), 1, Muted);
             Corner(point, Text, 4);
         }
         else return;
-        string caption = draft.Count > 2 && target == draft[0] ? "CLOSE" : $"{target.X:0.##}, {target.Y:0.##}";
+        string caption = split ? "SPLIT" : draft.Count > 2 && target == draft[0] ? "CLOSE" : $"{target.X:0.##}, {target.Y:0.##}";
         int width = R.MeasureText(caption, 14) + 16;
         int x = Math.Min((int)point.X + 16, CanvasWidth - width - 6);
         int y = Math.Max(Header + 6, (int)point.Y - 34);

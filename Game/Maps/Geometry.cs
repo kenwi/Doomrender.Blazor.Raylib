@@ -60,12 +60,16 @@ public static class Geometry
         }
     }
 
-    private static bool Intersects(Level map, Edge e, Edge f)
+    internal static bool InteriorSegment(Level map, Sector sector, Vector2 a, Vector2 b)
     {
-        var a = map.Vertices[e.A];
-        var b = map.Vertices[e.B];
-        var c = map.Vertices[f.A];
-        var d = map.Vertices[f.B];
+        if (!Contains(map,sector,(a+b)/2)) return false;
+        foreach (var edge in sector.Edges)
+            if (Intersects(a,b,map.Vertices[edge.A],map.Vertices[edge.B])) return false;
+        return true;
+    }
+
+    private static bool Intersects(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+    {
         if (a != c && a != d && OnSegment(a,c,d) || b != c && b != d && OnSegment(b,c,d) ||
             c != a && c != b && OnSegment(c,a,b) || d != a && d != b && OnSegment(d,a,b))
             return true;
@@ -123,7 +127,8 @@ public static class Geometry
             {
                 var b = sorted[j];
                 if (a.Max.Y < b.Min.Y || b.Max.Y < a.Min.Y) continue;
-                Require(!Intersects(map,a.Edge,b.Edge), "Edges cross or need splitting");
+                Require(!Intersects(map.Vertices[a.Edge.A],map.Vertices[a.Edge.B],
+                    map.Vertices[b.Edge.A],map.Vertices[b.Edge.B]), "Edges cross or need splitting");
             }
         }
 

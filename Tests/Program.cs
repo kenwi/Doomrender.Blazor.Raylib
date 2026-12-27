@@ -89,6 +89,36 @@ for (int i = 0; i < 10; i++) editor.ResizeGrid(finer:true);
 Check(editor.Snap(new(.64f,-.64f)) == new Vector2(.625f,-.625f), "Minimum eighth-unit grid");
 for (int i = 0; i < 10; i++) editor.ResizeGrid(finer:false);
 Check(editor.Snap(new(9,-9)) == new Vector2(8,-8) && !editor.Modified, "Maximum grid leaves map unmodified");
+var split = new Editor(new Level
+{
+    Vertices = [new(0,0),new(8,0),new(8,6),new(8,8),new(0,8),new(0,6)],
+    Sectors = [new Sector { Loop = [0,1,2,3,4,5], Floor = 1, Ceiling = 7, Sky = true,
+        Light = 144, WallMaterial = 4, FloorMaterial = 3, CeilingMaterial = 8 }]
+});
+var original = split.Map.Json();
+split.DrawPoint(new(0,6));
+split.DrawPoint(new(8,6));
+Check(split.Map.Sectors.Count == 2 && split.Map.Owners(new Edge(2,5)).Count() == 2 &&
+    split.Map.Sectors.All(s => s.Floor == 1 && s.Ceiling == 7 && s.Sky && s.Light == 144 &&
+        s.WallMaterial == 4 && s.FloorMaterial == 3 && s.CeilingMaterial == 8), "Straight split inherits sector properties");
+split.Map.Sectors[1].Floor = 2;
+Check(split.Map.Sectors[0].Floor == 1, "Split heights are independent");
+split.Undo();
+Check(split.Map.Json() == original, "Undo straight split");
+split.DrawPoint(new(8,6));
+split.DrawPoint(new(6,4));
+split.DrawPoint(new(2,5));
+split.DrawPoint(new(0,6));
+Check(split.Map.Vertices.Count == 8 && split.Map.Sectors.Count == 2 &&
+    split.Map.Owners(new Edge(6,7)).Count() == 2, "Angled split shares intermediate vertices");
+split.Undo();
+Check(split.Map.Json() == original, "One undo removes every bend");
+split.DrawPoint(new(0,0));
+split.DrawPoint(new(8,0));
+split.DrawPoint(new(4,-3));
+split.DrawPoint(new(0,0));
+Check(split.Map.Sectors.Count == 2 && split.Map.Owners(new Edge(0,1)).Count() == 2,
+    "Following a boundary still draws an adjoining room");
 MovementChecks.Run();
 LibraryChecks.Run();
 

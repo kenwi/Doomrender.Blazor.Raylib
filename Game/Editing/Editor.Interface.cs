@@ -50,11 +50,7 @@ public sealed partial class Editor
         if (Button(360, 14, 84, "B Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
         if (Button(456, 14, 64, "Grid", grid)) grid = !grid;
         if (Button(526, 14, 48, "Fit")) Frame();
-        if (Button(580, 14, 60, "Undo", enabled: draft.Count > 0 || undo.Count > 0))
-        {
-            if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
-            else History(undo, redo);
-        }
+        if (Button(580, 14, 60, "Undo", enabled: draft.Count > 0 || undo.Count > 0)) Undo();
         if (Button(646, 14, 60, "Redo", enabled: redo.Count > 0)) History(redo, undo);
         if (Button(718, 14, 76, "Split", Split)) ToggleSplit();
         if (Button(800, 14, 78, "L Light", Lighting)) ToggleLighting();
@@ -107,7 +103,7 @@ public sealed partial class Editor
             Label("INSPECTOR", x, Header + 16, Amber, 14);
             string title = tool switch
             {
-                Tool.Draw => "New sector",
+                Tool.Draw => "Draw or split",
                 Tool.Sprite => "Place sprite",
                 _ => selected.Kind switch
                 {
@@ -124,6 +120,8 @@ public sealed partial class Editor
             Note($"{draft.Count} corners placed", true);
             Note("Click to add a corner.");
             Note("Reuse vertices to join rooms.");
+            Note("Link corners across a room");
+            Note("to split it into two sectors.");
             Note("Click first corner to close.");
             y += 10;
             ActionRow("Enter   Close sector", ClosePolygon, true);
