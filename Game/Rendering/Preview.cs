@@ -8,6 +8,7 @@ namespace Doomrender;
 public sealed class Preview : IDisposable
 {
     public static Action<bool>? ModeChanged { get; set; }
+    public static Action<bool>? FaceEditChanged { get; set; }
     public bool Active { get; private set; }
     private readonly Flight flight = new();
     private readonly Player player = new();
@@ -43,6 +44,7 @@ public sealed class Preview : IDisposable
             flight.Reset(map);
             positioned = true;
         }
+        editor.SyncFace();
     }
 
     public void Enter(Editor editor, GameContext context, bool play)
@@ -53,6 +55,8 @@ public sealed class Preview : IDisposable
             return;
         }
         playing = play;
+        editor.ClearFace();
+        FaceEditChanged?.Invoke(false);
         Sync(editor);
         Active = true;
         ModeChanged?.Invoke(true);
@@ -62,37 +66,80 @@ public sealed class Preview : IDisposable
     public void UpdateSplit(Editor editor, float dt)
     {
         Sync(editor);
+        if (editor.OverPreview && R.IsMouseButtonPressed(MouseButton.Left))
+        {
+            var bounds = editor.PreviewBounds;
+            var local = R.GetMousePosition() - new Vector2(bounds.X, bounds.Y);
+            var ray = R.GetScreenToWorldRayEx(local, flight.Camera, (int)bounds.Width, (int)bounds.Height);
+            editor.SelectFace(FacePicker.Pick(editor.Map, ray));
+        }
         if (!editor.OverPreview) return;
         if (R.IsKeyPressed(KeyboardKey.Home)) flight.Reset(editor.Map);
         flight.Update(dt, R.IsMouseButtonDown(MouseButton.Right) ? R.GetMouseDelta() : default);
     }
 
-    public void Update(float deltaTime, Level map, IMouseCapture capture)
+    public void Update(float deltaTime, Editor editor, IMouseCapture capture)
     {
-        if (R.IsKeyPressed(playing ? KeyboardKey.R : KeyboardKey.P) || R.IsKeyPressed(KeyboardKey.Escape))
+        if (R.IsKeyPressed(playing ? KeyboardKey.R : KeyboardKey.P) ||
+            R.IsKeyPressed(KeyboardKey.Escape) && (playing || editor.Face == null))
         {
             Active = false;
             playing = false;
+            editor.ClearFace();
             capture.Release();
+            FaceEditChanged?.Invoke(false);
             ModeChanged?.Invoke(false);
+            return;
+        }
+        if (!playing && R.IsKeyPressed(KeyboardKey.Escape) && editor.Face != null)
+        {
+            editor.ClearFace();
+            FaceEditChanged?.Invoke(false);
             return;
         }
         if (R.IsKeyPressed(KeyboardKey.Home))
         {
             if (playing)
             {
-                player.Spawn(map);
-                Sync(rendered!);
+                player.Spawn(editor.Map);
+                Sync(editor);
             }
-            else flight.Reset(map);
+            else flight.Reset(editor.Map);
         }
         var delta = capture.ConsumeDelta();
         if (!capture.IsCaptured) delta = default;
         if (playing) player.Update(deltaTime,delta);
-        else flight.Update(deltaTime,delta);
+        else
+        {
+            flight.Update(deltaTime,delta);
+            bool captured = capture.IsCaptured;
+            editor.UpdateFlyEdit();
+            if (editor.ResumeLookRequested)
+            {
+                capture.Request();
+                FaceEditChanged?.Invoke(false);
+            }
+            else if (R.IsMouseButtonPressed(MouseButton.Left) &&
+                     (captured || !editor.OverFaceOverlay) &&
+                     (captured || !capture.IsCaptured))
+            {
+                // Skip the click that only captures the mouse for looking.
+                var screen = captured
+                    ? new Vector2(R.GetScreenWidth() / 2f, R.GetScreenHeight() / 2f)
+                    : R.GetMousePosition();
+                editor.SelectFace(FacePicker.Pick(editor.Map, R.GetScreenToWorldRay(screen, flight.Camera)));
+                if (editor.Face != null)
+                {
+                    capture.Release();
+                    FaceEditChanged?.Invoke(true);
+                }
+                else FaceEditChanged?.Invoke(false);
+            }
+        }
+        Sync(editor);
     }
 
-    public void DrawSplit(Rectangle bounds, bool lighting)
+    public void DrawSplit(Rectangle bounds, bool lighting, Editor editor)
     {
         int w = (int)bounds.Width, h = (int)bounds.Height;
         if (w <= 0 || h <= 0) return;
@@ -102,17 +149,22 @@ public sealed class Preview : IDisposable
             target = R.LoadRenderTexture(w,h);
         }
         R.BeginTextureMode(target);
-        scene!.Draw(flight.Camera,lighting);
+        scene!.Draw(flight.Camera,lighting, selected: editor.Face, map: editor.Map);
         R.EndTextureMode();
         R.DrawTextureRec(target.Texture,new Rectangle(0,0,w,-h),new Vector2(bounds.X,bounds.Y),Color.White);
     }
 
-    public void Draw(bool captured, bool lighting)
+    public void Draw(bool captured, bool lighting, Editor editor)
     {
-        scene!.Draw(Camera,lighting,playing ? player.Doors : null);
+        scene!.Draw(Camera,lighting,playing ? player.Doors : null, playing ? null : editor.Face, editor.Map);
         if (playing) return;
+        int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;
+        R.DrawLine(cx - 8, cy, cx + 8, cy, Color.RayWhite);
+        R.DrawLine(cx, cy - 8, cx, cy + 8, Color.RayWhite);
+        if (editor.Face != null)
+            editor.FaceInterface(true, fly: true);
         string look = captured ? "Mouse" : "Click to look";
-        const string controls = "P  Editor    WASD  Fly    Q/E  Height";
+        const string controls = "P  Editor    WASD  Fly    Q/E  Height    Click  Face";
         string hints = $"{controls}    {look} / Arrows  Look    Home  Reset    L  Light {(lighting ? "ON" : "OFF")}";
         R.DrawRectangle(16, R.GetScreenHeight()-48, R.MeasureText(hints,16)+28, 34, new Color(13,19,25,220));
         R.DrawText(hints,30,R.GetScreenHeight()-39,16,Color.RayWhite);

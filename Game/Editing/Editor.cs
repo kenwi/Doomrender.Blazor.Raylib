@@ -11,6 +11,7 @@ public sealed partial class Editor(Level level)
     public bool PlayRequested { get; private set; }
     public bool Lighting { get; private set; } = true;
     public bool Split { get; private set; }
+    public bool Quiet { get; private set; }
     public int Revision { get; private set; }
     public Level PreviewMap => dragMap ?? Map;
     public Rectangle PreviewBounds => new(CanvasWidth + Panel, Header, Width - CanvasWidth - Panel, Height - Header - Footer);
@@ -25,7 +26,9 @@ public sealed partial class Editor(Level level)
     public bool NewRequested { get; private set; }
     public bool LibraryRequested { get; private set; }
     public bool SaveAsRequested { get; private set; }
+    public bool SaveRequested { get; private set; }
     public string DocumentName { get; set; } = "Untitled";
+    public string? LibraryName { get; set; }
     public int SavedRevision { get; set; }
     public bool Modified => Revision != SavedRevision || draft.Count != 0;
 
@@ -35,6 +38,7 @@ public sealed partial class Editor(Level level)
 
     private Tool tool;
     private Hit selected, hover;
+    public FaceId? Face { get; private set; }
     private readonly List<Vector2> draft = [];
     private readonly List<Level> undo = [], redo = [];
     private int image;
@@ -57,7 +61,9 @@ public sealed partial class Editor(Level level)
     private string message = "";
     private double expires;
 
-    private const int Header = 60, Footer = 38, Panel = 280;
+    private int Header => Quiet ? 0 : 60;
+    private int Footer => Quiet ? 0 : 38;
+    private const int Panel = 280;
     private int Width => R.GetScreenWidth();
     private int Height => R.GetScreenHeight();
     private int CanvasWidth => (Width - Panel) / (Split ? 2 : 1);
@@ -68,6 +74,28 @@ public sealed partial class Editor(Level level)
                              mouse.Y >= Header && mouse.Y < Height - Footer;
     private static bool Shift => R.IsKeyDown(KeyboardKey.LeftShift) || R.IsKeyDown(KeyboardKey.RightShift);
     private static bool Key(KeyboardKey key) => R.IsKeyPressed(key);
+
+    private bool Shortcuts()
+    {
+        if (!Control) return false;
+        if (Key(KeyboardKey.Z))
+        {
+            if (Shift) History(redo, undo);
+            else Undo();
+        }
+        if (Key(KeyboardKey.Y)) History(redo, undo);
+        if (Key(KeyboardKey.S))
+        {
+            if (Shift) ExportRequested = true;
+            else SaveRequested = true;
+        }
+        if (Key(KeyboardKey.O))
+        {
+            if (Shift) ImportRequested = true;
+            else LibraryRequested = true;
+        }
+        return true;
+    }
 
     public void Notify(string message)
     {
@@ -81,6 +109,7 @@ public sealed partial class Editor(Level level)
         liftPanel = false;
         EndDrag();
         selected = hover = default;
+        Face = null;
         draft.Clear();
     }
 
@@ -205,6 +234,8 @@ public sealed partial class Editor(Level level)
 
     public void ToggleLighting() => Lighting = !Lighting;
 
+    public void ToggleQuiet() => Quiet = !Quiet;
+
     private void ToggleSplit()
     {
         Split = !Split;
@@ -234,20 +265,22 @@ public sealed partial class Editor(Level level)
 
     public void Update(float dt)
     {
-        NewRequested = LibraryRequested = SaveAsRequested = false;
+        NewRequested = LibraryRequested = SaveAsRequested = SaveRequested = false;
         PreviewRequested = PlayRequested = ExportRequested = ImportRequested = false;
         previous = mouse;
         mouse = R.GetMousePosition();
+        SyncFace();
         if (fit) Frame();
         if (!Busy && !Shift && Key(KeyboardKey.Tab)) ToggleSplit();
+        if (!Busy && Key(KeyboardKey.H)) ToggleQuiet();
         if (OverPreview)
         {
             hover = default;
+            Shortcuts();
             return;
         }
         bool left = R.IsMouseButtonPressed(MouseButton.Left);
-        bool cancel = Key(KeyboardKey.Escape) || R.IsMouseButtonPressed(MouseButton.Right);
-        if (cancel)
+        if (Key(KeyboardKey.Escape))
         {
             if (dragging) EndDrag();
             else if (draft.Count > 0) draft.Clear();
@@ -265,6 +298,7 @@ public sealed partial class Editor(Level level)
             return;
         }
         bool pan = R.IsMouseButtonDown(MouseButton.Middle) ||
+                   R.IsMouseButtonDown(MouseButton.Right) ||
                    (R.IsKeyDown(KeyboardKey.Space) && R.IsMouseButtonDown(MouseButton.Left));
         if (pan && (panning || InCanvas))
         {
@@ -292,26 +326,7 @@ public sealed partial class Editor(Level level)
             Interface(false);
             return;
         }
-        if (Control)
-        {
-            if (Key(KeyboardKey.Z))
-            {
-                if (Shift) History(redo, undo);
-                else Undo();
-            }
-            if (Key(KeyboardKey.Y)) History(redo, undo);
-            if (Key(KeyboardKey.S))
-            {
-                if (Shift) ExportRequested = true;
-                else SaveAsRequested = true;
-            }
-            if (Key(KeyboardKey.O))
-            {
-                if (Shift) ImportRequested = true;
-                else LibraryRequested = true;
-            }
-            return;
-        }
+        if (Shortcuts()) return;
         if (Key(KeyboardKey.F)) Frame();
         if (Key(KeyboardKey.G)) grid = !grid;
         if (Key(KeyboardKey.LeftBracket)) ResizeGrid(finer: true);
@@ -344,6 +359,7 @@ public sealed partial class Editor(Level level)
                 break;
             default:
                 liftPanel = false;
+                Face = null;
                 selected = hover;
                 dragging = selected.Kind is Kind.Vertex or Kind.Sprite;
                 press = mouse;

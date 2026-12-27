@@ -45,6 +45,7 @@ public sealed partial class Editor
             var a = Screen(Map.Vertices[edge.A]);
             var b = Screen(Map.Vertices[edge.B]);
             var hit = new Hit(Kind.Edge, Edge: edge);
+            bool faceEdge = Face is { Kind: FaceKind.Wall } wall && wall.Edge == edge;
             var color = count == 2 ? Aqua : Muted;
             if (doors.TryGetValue(edge, out var halfDepth))
             {
@@ -66,8 +67,8 @@ public sealed partial class Editor
                 }
                 color = Amber;
             }
-            R.DrawLineEx(a, b, selected == hit || hover == hit ? 4 : zoom < 9 ? 1 : 2,
-                selected == hit ? Amber : hover == hit ? Text : color);
+            R.DrawLineEx(a, b, selected == hit || hover == hit || faceEdge ? 4 : zoom < 9 ? 1 : 2,
+                selected == hit || faceEdge ? Amber : hover == hit ? Text : color);
         }
 
         for (int i = 0; i < Map.Vertices.Count; i++)
@@ -136,7 +137,8 @@ public sealed partial class Editor
     {
         var sector = Map.Sectors[id];
         var hit = new Hit(Kind.Sector, id);
-        var fill = selected == hit ? new Color(86, 64, 41, 255) :
+        bool faceFill = Face is { } face && face.Sector == id && face.Kind != FaceKind.Wall;
+        var fill = selected == hit || faceFill ? new Color(86, 64, 41, 255) :
             hover == hit ? new Color(50, 69, 83, 255) :
             sector.Sky ? new Color(25, 52, 62, 255) : sector.FloorMaterial switch
             {
@@ -163,7 +165,7 @@ public sealed partial class Editor
         if (sector.Lift is { } lift) name += $"  LIFT {lift.Travel:+0.##;-0.##}";
         string heights = $"{sector.Floor:0.##} / {sector.Ceiling:0.##}";
         Label(name, (int)p.X - R.MeasureText(name, 16) / 2, (int)p.Y - 17,
-            hit == selected ? Amber : sector.Sky ? Aqua : Text);
+            hit == selected || faceFill ? Amber : sector.Sky ? Aqua : Text);
         Label(heights, (int)p.X - R.MeasureText(heights, 14) / 2, (int)p.Y + 3, Muted, 14);
     }
 

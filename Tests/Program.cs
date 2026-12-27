@@ -1,4 +1,5 @@
 using Doomrender;
+using Raylib_cs;
 using System.Numerics;
 
 static void Check(bool result, string name)
@@ -30,6 +31,38 @@ sprite.OffsetX = -0.5f;
 sprite.OffsetY = 0.25f;
 var saved = Level.Parse(sample.Json()).Sprites[0];
 Check(saved.Position == anchor && saved.OffsetX == -0.5f && saved.OffsetY == 0.25f, "Sprite alignment independent of anchor");
+sample.Sectors[0].FloorOffsetX = 0.5f;
+sample.Sectors[0].CeilingOffsetY = -0.25f;
+sample.Sectors[0].WallFaces = [new WallFace { A = 0, B = 1, Material = 4, OffsetX = 0.25f, OffsetY = 0.5f }];
+var painted = Level.Parse(sample.Json());
+Check(painted.Sectors[0].FloorOffsetX == 0.5f && painted.Sectors[0].CeilingOffsetY == -0.25f &&
+    painted.Sectors[0].WallFaces is [{ Material: 4, OffsetX: 0.25f, OffsetY: 0.5f }], "Face texture offsets round trip");
+var paintCopy = painted.Copy();
+paintCopy.Sectors[0].WallFaces![0].OffsetX = 1;
+Check(painted.Sectors[0].WallFaces![0].OffsetX == 0.25f, "Independent wall face snapshot");
+Reject("Unknown wall face material", m => m.Sectors[0].WallFaces = [new WallFace { A = 0, B = 1, Material = 99 }]);
+Reject("Wall face off the sector", m => m.Sectors[0].WallFaces = [new WallFace { A = 0, B = 2, Material = 1 }]);
+Reject("Invalid floor offset", m => m.Sectors[0].FloorOffsetX = 20000);
+var pickRoom = new Level
+{
+    Vertices = [new(0,0), new(4,0), new(4,4), new(0,4)],
+    Sectors = [new Sector { Loop = [0,1,2,3], Ceiling = 3 }]
+};
+Geometry.Validate(pickRoom);
+var wallHit = FacePicker.Pick(pickRoom, new Ray { Position = new(2,1.5f,2), Direction = new(0,0,-1) });
+Check(wallHit == FaceId.Wall(0, new Edge(0,1)), "Pick the facing wall");
+var floorHit = FacePicker.Pick(pickRoom, new Ray { Position = new(2,1.5f,2), Direction = new(0,-1,0) });
+Check(floorHit == FaceId.Floor(0), "Pick the floor");
+var ceilingHit = FacePicker.Pick(pickRoom, new Ray { Position = new(2,1.5f,2), Direction = new(0,1,0) });
+Check(ceilingHit == FaceId.Ceiling(0), "Pick the ceiling");
+var yardWall = WallSides.All(sample).Single(s => s.Sector == 1 && s.Edge == new Edge(3,4));
+Check(yardWall.A == sample.Vertices[4] && yardWall.B == sample.Vertices[3] ||
+    yardWall.A == sample.Vertices[3] && yardWall.B == sample.Vertices[4],
+    "Window wall highlight uses the selected edge");
+Check(WallSpans.For(yardWall.Room, yardWall.Neighbor, yardWall.Window).SequenceEqual(
+    [new WallSpan(-.5f,.85f), new WallSpan(3.25f,5)]), "Yard window spans stay on the step");
+var framed = WallSides.All(sample).Single(s => s.Edge == new Edge(3,4) && s.HasFrame);
+Check(framed.Faces().Count() == 6 && framed.Caps().Count() == 2, "Window highlight follows the frame");
 
 var concave = new Level {
     Vertices = [new(0,0),new(1,0),new(3,0),new(3,1),new(1,1),new(1,3),new(0,3)],
@@ -116,6 +149,17 @@ split.Map.Sectors[1].Floor = 2;
 Check(split.Map.Sectors[0].Floor == 1, "Split heights are independent");
 split.Undo();
 Check(split.Map.Json() == original, "Undo straight split");
+split.Map.Sectors[0].WallFaces = [new WallFace { A = 0, B = 1, Material = 7, OffsetX = 0.5f }];
+split.DrawPoint(new(0,6));
+split.DrawPoint(new(8,6));
+Check(Faces.WallPaint(split.Map.Sectors[0], new Edge(0,1)) is { Material: 7, OffsetX: 0.5f } &&
+    split.Map.Sectors[1].WallFaces == null, "Sector split keeps wall paint on the original edge");
+Faces.SplitWall(split.Map.Sectors[0], new Edge(0,1), 6);
+Check(Faces.WallPaint(split.Map.Sectors[0], new Edge(0,6)) is { Material: 7, OffsetX: 0.5f } &&
+    Faces.WallPaint(split.Map.Sectors[0], new Edge(1,6)) is { Material: 7, OffsetX: 0.5f },
+    "Edge split copies wall paint onto both segments");
+split.Undo();
+split.Map.Sectors[0].WallFaces = null;
 split.DrawPoint(new(8,6));
 split.DrawPoint(new(6,4));
 split.DrawPoint(new(2,5));

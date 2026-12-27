@@ -14,6 +14,7 @@ public sealed partial class Editor
     private static readonly Color Amber = new(255, 183, 78, 255);
     private static readonly Color Aqua = new(92, 220, 213, 255);
     private static readonly string[] Materials = Palette.Materials;
+    private static readonly string[] MaterialLabels = Palette.Materials.Select((name, i) => $"{i}  {name}").ToArray();
     private static readonly string[] Images = Palette.Images;
     private bool liftPanel;
 
@@ -37,39 +38,47 @@ public sealed partial class Editor
 
         if (draw)
         {
-            R.DrawRectangle(0, 0, Width, Header, Surface);
-            R.DrawRectangle(0, Header - 1, Width, 1, Line);
-            R.DrawRectangle(18, 16, 4, 28, Amber);
-            Label("DOOMRENDER", 32, 11, Text, 18);
-            var title = DocumentName.Length > 15 ? DocumentName[..13] + ".." : DocumentName;
-            Label(title + (Modified ? " *" : ""),32,33,Amber,14);
+            if (!Quiet)
+            {
+                R.DrawRectangle(0, 0, Width, Header, Surface);
+                R.DrawRectangle(0, Header - 1, Width, 1, Line);
+                R.DrawRectangle(18, 16, 4, 28, Amber);
+                Label("DOOMRENDER", 32, 11, Text, 18);
+                var title = DocumentName.Length > 15 ? DocumentName[..13] + ".." : DocumentName;
+                Label(title + (Modified ? " *" : ""),32,33,Amber,14);
+            }
             R.DrawRectangle(CanvasWidth, Header, Panel, Height - Header, Surface);
             R.DrawRectangle(CanvasWidth, Header, 1, Height - Header, Line);
         }
-        if (Button(184, 14, 84, "V Select", tool == Tool.Select)) ChangeTool(Tool.Select);
-        if (Button(274, 14, 80, "D Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
-        if (Button(360, 14, 84, "B Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
-        if (Button(456, 14, 64, "Grid", grid)) grid = !grid;
-        if (Button(526, 14, 48, "Fit")) Frame();
-        if (Button(580, 14, 60, "Undo", enabled: draft.Count > 0 || undo.Count > 0)) Undo();
-        if (Button(646, 14, 60, "Redo", enabled: redo.Count > 0)) History(redo, undo);
-        if (Button(718, 14, 76, "Split", Split)) ToggleSplit();
-        if (Button(800, 14, 78, "L Light", Lighting)) ToggleLighting();
-        if (Button(Width - 390, 14, 72, "New")) NewRequested = true;
-        if (Button(Width - 312, 14, 72, "Maps")) LibraryRequested = true;
-        if (Button(Width - 234, 14, 72, "Save")) SaveAsRequested = true;
-        if (Button(Width - 156, 14, 62, "P Fly")) PreviewRequested = true;
-        if (Button(Width - 88, 14, 78, "R Play", true)) PlayRequested = true;
-        if (!draw && mouse.Y < Header) return;
+        if (!Quiet)
+        {
+            if (Button(184, 14, 84, "V Select", tool == Tool.Select)) ChangeTool(Tool.Select);
+            if (Button(274, 14, 80, "D Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
+            if (Button(360, 14, 84, "B Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
+            if (Button(456, 14, 64, "Grid", grid)) grid = !grid;
+            if (Button(526, 14, 48, "Fit")) Frame();
+            if (Button(580, 14, 60, "Undo", enabled: draft.Count > 0 || undo.Count > 0)) Undo();
+            if (Button(646, 14, 60, "Redo", enabled: redo.Count > 0)) History(redo, undo);
+            if (Button(718, 14, 76, "Split", Split)) ToggleSplit();
+            if (Button(800, 14, 78, "L Light", Lighting)) ToggleLighting();
+            if (Button(Width - 390, 14, 72, "New")) NewRequested = true;
+            if (Button(Width - 312, 14, 72, "Maps")) LibraryRequested = true;
+            if (Button(Width - 234, 14, 72, "Save")) SaveAsRequested = true;
+            if (Button(Width - 156, 14, 62, "P Fly")) PreviewRequested = true;
+            if (Button(Width - 88, 14, 78, "R Play", true)) PlayRequested = true;
+            if (!draw && mouse.Y < Header) return;
+
+            int footerTop = Height - Footer;
+            if (draw) R.DrawRectangle(0, footerTop, Width, Footer, Surface);
+            if (Button(8, footerTop + 3, 30, "-", enabled: gridSize > MinGrid)) ResizeGrid(finer: true);
+            bool snapping = grid && !Shift;
+            if (Button(42, footerTop + 3, 116, $"{(snapping ? "SNAP" : "FREE")}  {gridSize:0.###}", snapping))
+                grid = !grid;
+            if (Button(162, footerTop + 3, 30, "+", enabled: gridSize < MaxGrid)) ResizeGrid(finer: false);
+            if (!draw && mouse.Y >= footerTop) return;
+        }
 
         int bottom = Height - Footer;
-        if (draw) R.DrawRectangle(0, bottom, Width, Footer, Surface);
-        if (Button(8, bottom + 3, 30, "-", enabled: gridSize > MinGrid)) ResizeGrid(finer: true);
-        bool snapping = grid && !Shift;
-        if (Button(42, bottom + 3, 116, $"{(snapping ? "SNAP" : "FREE")}  {gridSize:0.###}", snapping))
-            grid = !grid;
-        if (Button(162, bottom + 3, 30, "+", enabled: gridSize < MaxGrid)) ResizeGrid(finer: false);
-        if (!draw && mouse.Y >= bottom) return;
 
         int x = CanvasWidth + 18, y = Header + 86;
         const int span = Panel - 36;
@@ -106,6 +115,12 @@ public sealed partial class Editor
             {
                 Tool.Draw => "Draw or split",
                 Tool.Sprite => "Place sprite",
+                _ when Face is { } face => face.Kind switch
+                {
+                    FaceKind.Floor => $"Floor  S{face.Sector:00}",
+                    FaceKind.Ceiling => $"Ceiling  S{face.Sector:00}",
+                    _ => $"Wall  {face.A} : {face.B}"
+                },
                 _ => selected.Kind switch
                 {
                     Kind.None => "Map overview",
@@ -133,6 +148,15 @@ public sealed partial class Editor
         {
             Choice("Image", Images, image, id => image = id);
             Note("Click on the map to place.");
+        }
+        else if (Face is { } face)
+        {
+            Note($"Sector {face.Sector:00}", true);
+            Choice("Texture", MaterialLabels, FaceMaterial, SetFaceMaterial);
+            Step("Offset X", $"{FaceOffsetX:0.###}", d => SetFaceOffset(FaceOffsetX + d * .125f, FaceOffsetY));
+            Step("Offset Y", $"{FaceOffsetY:0.###}", d => SetFaceOffset(FaceOffsetX, FaceOffsetY + d * .125f));
+            ActionRow("Reset offsets", () => SetFaceOffset(0, 0));
+            Note("Align the texture on this face.");
         }
         else switch (selected.Kind)
         {
@@ -169,9 +193,9 @@ public sealed partial class Editor
                 Step("Light", $"{s.Light}", d => Edit(() => s.Light = Math.Clamp(s.Light + d * 16, 0, 255)));
                 ActionRow(s.Sky ? "Sky   ON" : "Sky   OFF", () => Edit(() => s.Sky = !s.Sky), s.Sky);
                 Note("MATERIALS", true);
-                Choice("Walls", Materials, s.WallMaterial, v => Edit(() => s.WallMaterial = v));
-                Choice("Floor", Materials, s.FloorMaterial, v => Edit(() => s.FloorMaterial = v));
-                Choice("Ceiling", Materials, s.CeilingMaterial, v => Edit(() => s.CeilingMaterial = v));
+                Choice("Walls", MaterialLabels, s.WallMaterial, v => Edit(() => Faces.PaintWalls(s, v)));
+                Choice("Floor", MaterialLabels, s.FloorMaterial, v => Edit(() => s.FloorMaterial = v));
+                Choice("Ceiling", MaterialLabels, s.CeilingMaterial, v => Edit(() => s.CeilingMaterial = v));
                 ActionRow(s.Lift == null ? "Lift settings" : $"Lift: {s.Lift.Travel:+0.##;-0.##} units",
                     () => liftPanel = true, s.Lift != null);
                 ActionRow("Delete sector", DeleteSelection);
@@ -242,6 +266,7 @@ public sealed partial class Editor
                 Note("Edge       /   split, window, door");
                 Note("Corner    /   drag to reshape");
                 Note("Sprite     /   image, offsets");
+                Note("3D face    /   texture, offsets");
                 y += 14;
                 Note("LINE KEY", true);
                 if (draw)
@@ -253,21 +278,94 @@ public sealed partial class Editor
                     }
                 break;
         }
-        if (!draw) return;
+        if (!draw || Quiet) return;
         R.DrawRectangle(x, bottom - 98, span, 1, Line);
         Label("NAVIGATION", x, bottom - 82, Amber, 14);
-        Label("Wheel   Zoom     MMB   Pan", x, bottom - 56, Text, 15);
+        Label("Wheel   Zoom     RMB   Pan", x, bottom - 56, Text, 15);
         Label("Shift   Free     Esc   Cancel", x, bottom - 32, Text, 15);
         var pos = Target();
         Label(InCanvas ? $"X {pos.X:0.###}    Y {pos.Y:0.###}" : "MAP", 204, bottom + 11, Text, 15);
-        string hint = dragging ? "Release to apply   /   Right click to cancel" : tool switch
+        string hint = dragging ? "Release to apply   /   Esc to cancel" : tool switch
         {
             Tool.Draw => "Enter   Close     Backspace   Remove last     Esc   Cancel",
             Tool.Sprite => "Click   Place sprite     Esc   Cancel",
             _ => "Drag   Vertex or sprite     I   Split edge     Del   Remove"
         };
         Label(Split ? "Tab   Split      Arrows   Pan" : hint, 404, bottom + 11, Muted);
-        Label(Split ? "Hover 3D   WASD / QE    Right drag   Look    Home   Reset" :
+        Label(Split ? "Click 3D face    WASD / QE    Right drag   Look    Home   Reset" :
             "M   Maps     F2   Next map", Split ? CanvasWidth + Panel - 24 : x, bottom + 11, Text, 15);
+    }
+
+    public bool ResumeLookRequested { get; private set; }
+
+    public void FaceInterface(bool draw, bool fly)
+    {
+        ResumeLookRequested = false;
+        int x = Width - Panel + 18, y = 86;
+        const int span = Panel - 36;
+        bool Button(int left, int top, int width, string title, bool active = false)
+        {
+            bool hot = mouse.X >= left && mouse.X < left + width && mouse.Y >= top && mouse.Y < top + 32;
+            if (!draw) return hot;
+            R.DrawRectangle(left, top, width, 32, active ? Amber : hot ? Line : Raised);
+            if (hot) R.DrawRectangle(left, top + 30, width, 2, Amber);
+            Label(title, left + (width - R.MeasureText(title, 16)) / 2, top + 8, active ? Ink : Text);
+            return false;
+        }
+        void Note(string note, bool highlight = false)
+        {
+            if (draw) Label(note, x, y, highlight ? Amber : Muted, 15);
+            y += 26;
+        }
+        void ActionRow(string title, Action action, bool active = false)
+        {
+            if (Button(x, y, span, title, active)) action();
+            y += 42;
+        }
+        void Step(string title, string value, Action<int> adjust)
+        {
+            if (draw)
+            {
+                Label(title, x, y + 8, Muted);
+                Label(value, x + 169 - R.MeasureText(value, 16) / 2, y + 8, Text);
+            }
+            if (Button(x + 94, y, 30, "-")) adjust(-1);
+            if (Button(x + span - 30, y, 30, "+")) adjust(1);
+            y += 42;
+        }
+
+        if (draw)
+        {
+            R.DrawRectangle(Width - Panel, 0, Panel, Height, Surface);
+            R.DrawRectangle(Width - Panel, 0, 1, Height, Line);
+            Label("FACE", x, 16, Amber, 14);
+            string title = Face is not { } face ? "No face selected" : face.Kind switch
+            {
+                FaceKind.Floor => $"Floor  S{face.Sector:00}",
+                FaceKind.Ceiling => $"Ceiling  S{face.Sector:00}",
+                _ => $"Wall  {face.A} : {face.B}"
+            };
+            Label(title, x, 39, Text, 22);
+            R.DrawRectangle(x, 71, span, 1, Line);
+        }
+        if (Face is { } selectedFace)
+        {
+            Note($"Sector {selectedFace.Sector:00}", true);
+            Step("Texture", MaterialLabels[FaceMaterial], d =>
+                SetFaceMaterial((FaceMaterial + d + Materials.Length) % Materials.Length));
+            Step("Offset X", $"{FaceOffsetX:0.###}", d => SetFaceOffset(FaceOffsetX + d * .125f, FaceOffsetY));
+            Step("Offset Y", $"{FaceOffsetY:0.###}", d => SetFaceOffset(FaceOffsetX, FaceOffsetY + d * .125f));
+            ActionRow("Reset offsets", () => SetFaceOffset(0, 0));
+            Note("Align the texture on this face.");
+        }
+        else Note("Click a wall, floor or ceiling.");
+        if (fly)
+        {
+            y += 12;
+            ActionRow("Look", () => ResumeLookRequested = true, true);
+            Note("Click   Select face");
+            Note("WASD    Fly     Q/E  Height");
+            Note("Ctrl+Z  Undo");
+        }
     }
 }

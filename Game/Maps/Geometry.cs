@@ -110,6 +110,20 @@ public static class Geometry
             Require((uint)s.WallMaterial < Palette.Materials.Length &&
                 (uint)s.FloorMaterial < Palette.Materials.Length &&
                 (uint)s.CeilingMaterial < Palette.Materials.Length, "Unknown material");
+            Require(Bounded(s.FloorOffsetX) && Bounded(s.FloorOffsetY) &&
+                Bounded(s.CeilingOffsetX) && Bounded(s.CeilingOffsetY), "Invalid texture offset");
+            if (s.WallFaces != null)
+            {
+                var seenWalls = new HashSet<Edge>();
+                foreach (var wall in s.WallFaces)
+                {
+                    if (wall is null) throw new InvalidDataException("Wall face must belong to the sector");
+                    Require(seenWalls.Add(wall.Edge) && s.Edges.Contains(wall.Edge),
+                        "Wall face must belong to the sector");
+                    Require((uint)wall.Material < Palette.Materials.Length, "Unknown material");
+                    Require(Bounded(wall.OffsetX) && Bounded(wall.OffsetY), "Invalid texture offset");
+                }
+            }
             foreach (int index in s.Loop)
             {
                 Require((uint)index < map.Vertices.Count, "Missing vertex");

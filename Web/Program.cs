@@ -34,4 +34,5 @@ MapLibrary.Configure(
     (name, json) => files.InvokeVoid("write", name, json));
 var preview = await js.InvokeAsync<IJSInProcessObjectReference>("import", "./preview.js");
 Preview.ModeChanged = active => preview.InvokeVoid("setPreview", active);
+Preview.FaceEditChanged = active => preview.InvokeVoid("setFaceEdit", active);
 await host.RunAsync();

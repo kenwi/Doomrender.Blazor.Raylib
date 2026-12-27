@@ -49,12 +49,16 @@ public sealed partial class Editor
 
             // Keep the original winding and share the cut in opposite directions.
             // Adjacent placement preserves owner order for signed window depths.
+            var paints = sector.WallFaces?.Select(w => w.Clone()).ToList();
             sector.Loop = [.. loop.Take(start+1), .. path, .. loop.Skip(end)];
+            sector.WallFaces = Faces.KeepWalls(sector, paints);
             path.Reverse();
-            Map.Sectors.Insert(index+1,sector with
+            var created = sector with
             {
                 Loop = [.. loop.GetRange(start,end-start+1), .. path]
-            });
+            };
+            created.WallFaces = Faces.KeepWalls(created, paints);
+            Map.Sectors.Insert(index+1, created);
         })) return;
         ChangeTool(Tool.Select);
         selected = new(Kind.Sector,index+1);
@@ -126,6 +130,7 @@ public sealed partial class Editor
             Map.Vertices.Add(cut);
             foreach (var sector in Map.Owners(edge).ToArray())
             {
+                Faces.SplitWall(sector, edge, id);
                 var loop = sector.Loop;
                 int i = loop.IndexOf(edge.A);
                 // Insert after the leading endpoint, including the closing segment.
@@ -181,6 +186,7 @@ public sealed partial class Editor
                 A = d.A == id ? match : d.A,
                 B = d.B == id ? match : d.B
             });
+            Faces.ReplaceVertex(Map, id, match);
             CompactVertices();
         }))
             selected = new(Kind.Vertex, Map.Vertices.IndexOf(point));
@@ -195,6 +201,8 @@ public sealed partial class Editor
         foreach (var sector in Map.Sectors) sector.Loop = sector.Loop.ConvertAll(i => ids[i]);
         Map.Windows = Map.Windows.ConvertAll(w => w with { A = ids[w.A], B = ids[w.B] });
         Map.Doors = Map.Doors.ConvertAll(d => d with { A = ids[d.A], B = ids[d.B] });
+        Faces.RemapWalls(Map, ids);
+        Faces.PruneWalls(Map);
     }
 
     private void DeleteSelection()
@@ -222,6 +230,7 @@ public sealed partial class Editor
             Map.Windows.RemoveAll(w => Map.Owners(w.Edge).Count() != 2);
             Map.Doors.RemoveAll(d => Map.Owners(d.Edge).Count() != 2);
             CompactVertices();
+            Faces.PruneWalls(Map);
         })) return;
         selected = hover = default;
         Notify("Removed  /  Ctrl+Z to undo");

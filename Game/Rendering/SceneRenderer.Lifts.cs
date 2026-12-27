@@ -19,7 +19,7 @@ internal sealed partial class SceneRenderer
         {
             wallBuffer.Clear();
             side.Emit(wallBuffer);
-            if (wallBuffer.Count > 0) DrawSurface(wallBuffer, side.Room.WallMaterial, null);
+            if (wallBuffer.Count > 0) DrawSurface(wallBuffer, side.Paint.Material, null);
         }
         Rlgl.SetTexture(0);
 

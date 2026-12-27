@@ -28,9 +28,9 @@ internal sealed class MapShelf
         Add(Level.Parse(R.LoadFileText($"assets/Maps/{file}.json")),name);
     }
 
-    private void Add(Level map, string name)
+    private void Add(Level map, string name, string? library = null)
     {
-        var editor = new Editor(map) { DocumentName = name };
+        var editor = new Editor(map) { DocumentName = name, LibraryName = library };
         open.Add(editor);
         Current = editor;
         mode = Panel.Closed;
@@ -56,6 +56,7 @@ internal sealed class MapShelf
         if (Current.Busy) return;
         if (Current.NewRequested) Add(new Level(), $"Untitled {++serial}");
         else if (Current.LibraryRequested || R.IsKeyPressed(KeyboardKey.M)) Show(Panel.Maps);
+        else if (Current.SaveRequested) QuickSave();
         else if (Current.SaveAsRequested) Show(Panel.Save);
         else if (R.IsKeyPressed(KeyboardKey.F2)) Current = open[(open.IndexOf(Current)+1)%open.Count];
         else if (Current.ImportRequested) MapFiles.Load();
@@ -67,6 +68,20 @@ internal sealed class MapShelf
         mode = Panel.Closed;
         Current.Notify("Export requested");
         MapFiles.Save(Current.Map.Json());
+    }
+
+    private void QuickSave()
+    {
+        if (Current.LibraryName is not { } name)
+        {
+            Show(Panel.Save);
+            input = MapLibrary.ValidName(Current.DocumentName) ? Current.DocumentName : "";
+            return;
+        }
+        MapLibrary.Write(name, Current.Map.Json());
+        Current.DocumentName = name;
+        Current.SavedRevision = Current.Revision;
+        Current.Notify($"Saved {name}");
     }
 
     private void Save()
@@ -86,6 +101,7 @@ internal sealed class MapShelf
         }
         MapLibrary.Write(name,Current.Map.Json());
         Current.DocumentName = name;
+        Current.LibraryName = name;
         Current.SavedRevision = Current.Revision;
         Current.Notify($"Saved {name}");
         mode = Panel.Closed;
@@ -204,7 +220,7 @@ internal sealed class MapShelf
                 if (draw) Text("SAVED",24,y+10,14,muted);
                 if (!Button(130,y,546,saves[slot])) continue;
                 if (save) { input = saves[slot]; overwrite = null; error = ""; }
-                else Add(Level.Parse(MapLibrary.Read(saves[slot])),saves[slot]);
+                else Add(Level.Parse(MapLibrary.Read(saves[slot])),saves[slot],saves[slot]);
                 return;
             }
         }

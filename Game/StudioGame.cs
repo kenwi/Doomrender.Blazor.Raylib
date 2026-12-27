@@ -29,7 +29,7 @@ public sealed class StudioGame : GameBase
         if (R.IsKeyPressed(KeyboardKey.L)) editor.ToggleLighting();
         if (preview.Active)
         {
-            preview.Update(deltaTime,editor.Map,Context.MouseCapture);
+            preview.Update(deltaTime,editor,Context.MouseCapture);
             return;
         }
 
@@ -52,11 +52,11 @@ public sealed class StudioGame : GameBase
     public override void Draw()
     {
         R.BeginDrawing();
-        if (preview.Active) preview.Draw(Context.MouseCapture.IsCaptured,editor.Lighting);
+        if (preview.Active) preview.Draw(Context.MouseCapture.IsCaptured,editor.Lighting,editor);
         else
         {
             editor.Draw(editor.Split ? preview.Camera : null);
-            if (editor.Split) preview.DrawSplit(editor.PreviewBounds,editor.Lighting);
+            if (editor.Split) preview.DrawSplit(editor.PreviewBounds,editor.Lighting,editor);
             if (shelf.Visible) shelf.Draw();
         }
         R.EndDrawing();

@@ -25,7 +25,7 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
 - **V** selects. Click a sector to change floor, ceiling, sky or surface materials.
   Drag a corner to reshape both sides of a shared boundary.
 - **D** starts a polygon. Click corners, then the first corner or Enter to close.
-  Backspace removes the last point. Escape or right-click cancels.
+  Backspace removes the last point. Escape cancels.
   Use both endpoints of an existing edge to join a new room. Crossings, partial
   overlaps and stacked rooms are invalid. Floors and ceilings are flat.
 - To divide a sector, press **D** and click an existing boundary vertex.
@@ -62,11 +62,13 @@ Desktop starts at 1280x720 without the fullscreen option. F11 toggles fullscreen
   (absolute base height), horizontal and vertical image offsets (world units).
   Drag the marker to move the anchor. Positive offsets shift the image right and up.
 - Wheel zooms at the pointer. Pan with the arrows (Shift for faster scrolling),
-  middle drag or Space + left drag. **F** fits the map.
+  right drag, middle drag or Space + left drag. **F** fits the map.
   Press **[** for a finer grid or **]** for a coarser grid, or use the **- / +**
   buttons at the bottom left. Snap sizes range from 0.125 to 8 units (default
   0.5). **G** or the size label toggles snapping. Hold Shift for free placement.
 - Delete removes the selection. Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes.
+- **H** hides the toolbar, status bar and inspector navigation help. Press **H**
+  again to restore them. The map, inspector and split view keep working.
 
 ## Play, split view and lighting
 
@@ -79,6 +81,8 @@ right at spawn and follow the angled passage to the outdoor steps.
 
 **Tab** or **Split** opens a live view to the right. Hover that pane to fly
 with WASD and Q/E, look with right drag or arrows, and press Home to reset.
+Click a wall, floor or ceiling in that view to select the face. The inspector
+then changes its texture and **Offset X** / **Offset Y** in 0.125-unit steps.
 Edits, valid drag positions, undo and redo update the view without moving the camera.
 
 **L** switches between the original shading and stepped distance lighting in any
@@ -89,7 +93,9 @@ brightness. Directional contrast makes perpendicular walls easier to distinguish
 
 **P** enters 3D. Click in the browser to capture the mouse. Use mouse or arrows to
 look, WASD to fly, Q/E to descend/ascend, and Shift for speed. Home resets the view
-inside the first sector. The camera can fly through walls. Press P to return.
+inside the first sector. The camera can fly through walls. Click to select the
+face under the crosshair, then change its texture and offsets in the panel.
+**Look** recaptures the mouse. Escape clears the face, then returns. Press P to return.
 
 ## Maps
 
@@ -99,8 +105,9 @@ copy. Open maps retain separate selections, zoom levels and undo histories.
 An asterisk marks edits. Close a changed map with **Close**, then **Discard**.
 Save before quitting or reloading: open documents exist only for this session.
 
-**Save** or Ctrl+S opens the naming dialog. Type a name and press Enter, or select
-an existing save and confirm replacement. Use 1-32 letters, digits, spaces, `_`
+**Ctrl+S** saves the current map under its existing name. The first save, and
+**Save**, open the naming dialog. Type a name and press Enter, or select an
+existing save and confirm replacement. Use 1-32 letters, digits, spaces, `_`
 or `-`. Bundled examples are read-only. Browser saves are local to the current
 browser profile and site (including the port). Desktop saves live in
 `~/.local/share/Doomrender/Maps` on a default Linux setup.

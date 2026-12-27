@@ -18,7 +18,11 @@ public sealed class Level
     {
         Version = Version,
         Vertices = [.. Vertices],
-        Sectors = Sectors.Select(s => s with { Loop = [.. s.Loop] }).ToList(),
+        Sectors = Sectors.Select(s => s with
+        {
+            Loop = [.. s.Loop],
+            WallFaces = s.WallFaces?.Select(w => w.Clone()).ToList()
+        }).ToList(),
         Windows = [.. Windows],
         Doors = [.. Doors],
         Sprites = Sprites.Select(s => s with { }).ToList()
@@ -53,10 +57,36 @@ public sealed record Sector
     public int WallMaterial { get; set; }
     public int FloorMaterial { get; set; } = 1;
     public int CeilingMaterial { get; set; } = 2;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float FloorOffsetX { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float FloorOffsetY { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float CeilingOffsetX { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float CeilingOffsetY { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<WallFace>? WallFaces { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LiftSettings? Lift { get; set; }
     [JsonIgnore] public IEnumerable<Edge> Edges =>
         Loop.Select((a,i) => new Edge(a, Loop[(i+1)%Loop.Count]));
+}
+
+public sealed class WallFace
+{
+    public int A { get; set; }
+    public int B { get; set; }
+    public int Material { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float OffsetX { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float OffsetY { get; set; }
+    [JsonIgnore] public Edge Edge => new(A,B);
+    public WallFace Clone() => new()
+    {
+        A = A, B = B, Material = Material, OffsetX = OffsetX, OffsetY = OffsetY
+    };
 }
 
 public sealed record LiftSettings(float Travel, float? ReturnDelay = null);

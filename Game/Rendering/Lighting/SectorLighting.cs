@@ -29,6 +29,8 @@ internal sealed class SectorLighting : IDisposable
         void main()
         {
             vec4 texel = SAMPLE(texture0, fragTexCoord);
+            // Cutout sprites must not write depth through transparent texels.
+            if (texel.a < 0.5) discard;
             // Reciprocal clip W gives perspective view depth in map units.
             float depth = 1.0 / gl_FragCoord.w;
             float band = floor(max(depth - 2.0, 0.0) / 1.5);
