@@ -15,7 +15,13 @@ public sealed class Player
     private const float CommandSpeed = 35f / (3 * 32);
     private const float StepResponse = 34f;
     private WalkSpace? space;
+    private Encounter? cast;
     internal Level? PlayMap { get; private set; }
+    public int Health => cast?.Health ?? 100;
+    public bool Dead => cast is { Dead: true };
+    public int Awake => cast?.Awake ?? 0;
+    public int Alive => cast?.Alive ?? 0;
+    public bool Music => Speaker.MusicOn;
     internal IReadOnlyDictionary<Edge,DoorMotion>? Doors => space?.Doors;
     private Vector2 position, velocity;
     private float feet, verticalSpeed, yaw, pitch;
@@ -36,14 +42,18 @@ public sealed class Player
 
     public bool Spawn(Level map)
     {
-        PlayMap = map.Sectors.Any(s => s.Lift != null || s.Door != null) ? map.Copy() : map;
+        Speaker.Stop();
+        PlayMap = map.Copy();
         eye = map.Spawn != null ? DoomMap.Eye : DefaultEye;
         space = new WalkSpace(PlayMap);
         if (!space.Start(out position, out feet, out yaw))
         {
             space = null;
+            cast = null;
             return false;
         }
+        cast = new Encounter(PlayMap, space);
+        cast.Start();
         velocity = default;
         eyeOffset = eyeVelocity = 0;
         pitch = verticalSpeed = 0;
@@ -56,15 +66,27 @@ public sealed class Player
         static int Key(KeyboardKey k) => R.IsKeyDown(k) ? 1 : 0;
         Vector2 move = new(Key(KeyboardKey.W) - Key(KeyboardKey.S), Key(KeyboardKey.D) - Key(KeyboardKey.A));
         Vector2 turn = new(Key(KeyboardKey.Right) - Key(KeyboardKey.Left), Key(KeyboardKey.Down) - Key(KeyboardKey.Up));
+        if (R.IsKeyPressed(KeyboardKey.M)) Speaker.ToggleMusic();
         Advance(dt, move, Key(KeyboardKey.LeftShift) + Key(KeyboardKey.RightShift) > 0,
-            mouseDelta * .0025f + turn * (dt * 1.8f), R.IsKeyPressed(KeyboardKey.Space));
+            mouseDelta * .0025f + turn * (dt * 1.8f), R.IsKeyPressed(KeyboardKey.Space),
+            R.IsMouseButtonPressed(MouseButton.Left) || R.IsKeyPressed(KeyboardKey.F),
+            R.IsKeyPressed(KeyboardKey.G));
+        Speaker.Update();
     }
 
-    internal void Advance(float dt, Vector2 move, bool run = false, Vector2 look = default, bool use = false)
+    public void Quiet() => Speaker.Stop();
+
+    internal void Advance(float dt, Vector2 move, bool run = false, Vector2 look = default, bool use = false,
+        bool fire = false, bool rocket = false)
     {
         if (space == null) return;
         yaw += look.X;
         pitch = Math.Clamp(pitch - look.Y, -1.52f, 1.52f);
+        if (Dead)
+        {
+            cast?.Update(Math.Clamp(dt, 0, .25f), position, yaw, feet, false, false);
+            return;
+        }
         Vector2 forward = new(MathF.Cos(yaw), MathF.Sin(yaw));
         if (use && !DoorMotion.Use(space.Doors.Values, position, forward) &&
             !space.UseCeilingDoor(position, forward) && grounded)
@@ -76,7 +98,11 @@ public sealed class Player
 
         // Keep travel well below the collision radius even after a slow frame.
         dt = Math.Clamp(dt, 0, .25f);
-        if (dt == 0) return;
+        if (dt == 0)
+        {
+            cast?.Update(0, position, yaw, feet, fire, rocket);
+            return;
+        }
         int steps = (int)MathF.Ceiling(dt * 120);
         float h = dt / steps;
         // Quicker than vanilla: reach 90% in 230 ms, brake or reverse harder.
@@ -95,6 +121,8 @@ public sealed class Player
                 if (move == default && velocity.LengthSquared() < .02f) velocity = default;
             }
 
+            cast?.Repel(ref position, WalkSpace.Radius);
+            cast?.Obstruct();
             float floor = space.Move(ref position, ref velocity, feet, grounded, h);
             if (grounded && feet - floor <= WalkSpace.Step)
             {
@@ -122,5 +150,7 @@ public sealed class Player
             if (MathF.Abs(eyeOffset) < .0001f && MathF.Abs(eyeVelocity) < .005f)
                 eyeOffset = eyeVelocity = 0;
         }
+        cast?.Update(dt, position, yaw, feet, fire, rocket);
+        space.Blockers([]);
     }
 }

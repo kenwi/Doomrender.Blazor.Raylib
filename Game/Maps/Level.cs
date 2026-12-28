@@ -14,6 +14,11 @@ public sealed class Level
     public List<Sprite> Sprites { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpawnPoint? Spawn { get; set; }
+    // Linedefs that let a sound through once and stop it the second time.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Edge>? SoundStops { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Music { get; set; }
 
     public string Json() => JsonSerializer.Serialize(this, MapJson.Default.Level);
     public Level Copy() => new()
@@ -28,7 +33,9 @@ public sealed class Level
         Windows = [.. Windows],
         Doors = [.. Doors],
         Sprites = Sprites.Select(s => s with { }).ToList(),
-        Spawn = Spawn
+        Spawn = Spawn,
+        SoundStops = SoundStops?.ToList(),
+        Music = Music
     };
     public static Level Parse(string text)
     {
@@ -147,6 +154,13 @@ public sealed record Sprite
     public string? Family { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Angle { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Ambush { get; set; }
+    [JsonIgnore]
+    public bool Hidden { get; set; }
+    // Projectiles keep their own height instead of sticking to the floor.
+    [JsonIgnore]
+    public bool Loose { get; set; }
 }
 
 public sealed class SpawnPoint

@@ -21,6 +21,7 @@ internal sealed partial class SceneRenderer : IDisposable
     private readonly WadSurfaces wadSurfaces;
     private Material wadMaterial;
     private (Sprite Sprite, Color Lit, Sector? Lift, float Base)[] sprites = [];
+    private bool floors;
 
     public SceneRenderer()
     {
@@ -43,20 +44,14 @@ internal sealed partial class SceneRenderer : IDisposable
     public void Rebuild(Level map)
     {
         Clear();
+        floors = false;
         doors.Rebuild(map);
         var bounds = map.Sectors.Select(room =>
         {
             var corners = room.Loop.Select(i => map.Vertices[i]).ToArray();
             return (room, min: corners.Aggregate(Vector2.Min), max: corners.Aggregate(Vector2.Max));
         }).ToArray();
-        sprites = map.Sprites.Select(sprite =>
-        {
-            var p = sprite.Position;
-            var room = bounds.FirstOrDefault(b => p.X >= b.min.X && p.X <= b.max.X &&
-                p.Y >= b.min.Y && p.Y <= b.max.Y && Geometry.Contains(map,b.room,p)).room;
-            return (sprite with { }, SectorLighting.Tint(room?.Light ?? 192),
-                room?.Lift != null ? room : null, room?.Floor ?? 0);
-        }).ToArray();
+        TakeSprites(map, bounds);
         var groups = new Dictionary<string, (List<Vertex> Verts, int Palette, Texture2D Texture, bool Masked)>();
         List<Vertex> Group(string? texture, int material, bool flat)
         {
@@ -228,6 +223,35 @@ internal sealed partial class SceneRenderer : IDisposable
         litColors = lighting;
     }
 
+    public void FollowFloors(Level map)
+    {
+        floors = true;
+        TakeSprites(map, null);
+    }
+
+    public void Adopt(Level map)
+    {
+        if (sprites.Length == map.Sprites.Count) return;
+        TakeSprites(map, null);
+    }
+
+    private void TakeSprites(Level map, (Sector room, Vector2 min, Vector2 max)[]? bounds)
+    {
+        bounds ??= map.Sectors.Select(room =>
+        {
+            var corners = room.Loop.Select(i => map.Vertices[i]).ToArray();
+            return (room, min: corners.Aggregate(Vector2.Min), max: corners.Aggregate(Vector2.Max));
+        }).ToArray();
+        sprites = map.Sprites.Select(sprite =>
+        {
+            var p = sprite.Position;
+            var room = bounds.FirstOrDefault(b => p.X >= b.min.X && p.X <= b.max.X &&
+                p.Y >= b.min.Y && p.Y <= b.max.Y && Geometry.Contains(map, b.room, p)).room;
+            return (sprite, SectorLighting.Tint(room?.Light ?? 192),
+                floors || room?.Lift == null ? null : room, room?.Floor ?? sprite.Elevation);
+        }).ToArray();
+    }
+
     public void Draw(Camera3D camera, bool lighting = false, IReadOnlyDictionary<Edge,DoorMotion>? motion = null,
         FaceId? selected = null, Level? map = null, int? sprite = null, int? liveSprite = null, string? liveFrame = null)
     {
@@ -248,6 +272,7 @@ internal sealed partial class SceneRenderer : IDisposable
         foreach (var (placed,tint,lift,origin,index) in sprites.Select((s, i) => (s.Sprite, s.Lit, s.Lift, s.Base, i))
             .OrderByDescending(s => Vector3.DistanceSquared(camera.Position, At(s.Sprite.Position, s.Sprite.Elevation))))
         {
+            if (placed.Hidden) continue;
             var shown = liveSprite == index && liveFrame != null ? placed with { Frame = liveFrame } : placed;
             if (!Resolve(camera, right, shown, lift, origin, out var texture, out var size,
                     out var billboardOrigin, out bool flip, out _, out var anchor))
@@ -273,6 +298,7 @@ internal sealed partial class SceneRenderer : IDisposable
         for (int i = 0; i < sprites.Length; i++)
         {
             var (placed, _, lift, origin) = sprites[i];
+            if (placed.Hidden) continue;
             if (liveSprite == i && liveFrame != null) placed = placed with { Frame = liveFrame };
             if (!Resolve(camera, right, placed, lift, origin, out _, out var size, out var billboardOrigin,
                     out bool flip, out string? lump, out var anchor))

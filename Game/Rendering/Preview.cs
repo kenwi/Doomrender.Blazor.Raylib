@@ -34,10 +34,12 @@ public sealed class Preview : IDisposable
         if (revision != editor.Revision || renderedMap != map)
         {
             scene ??= new SceneRenderer();
-            scene.Rebuild(map);
+            scene!.Rebuild(map);
+            if (playing) scene.FollowFloors(map);
             renderedMap = map;
             revision = editor.Revision;
         }
+        if (playing) scene?.Adopt(map);
         if (map.Sectors.Count == 0) positioned = false;
         else if (!positioned)
         {
@@ -85,6 +87,7 @@ public sealed class Preview : IDisposable
         {
             Active = false;
             playing = false;
+            player.Quiet();
             editor.ClearFace();
             capture.Release();
             FaceEditChanged?.Invoke(false);
@@ -169,9 +172,17 @@ public sealed class Preview : IDisposable
 
     public void Draw(bool captured, bool lighting, Editor editor)
     {
-        scene!.Draw(Camera,lighting,playing ? player.Doors : null, playing ? null : editor.Face, editor.Map,
+        scene!.Draw(Camera,lighting,playing ? player.Doors : null, playing ? null : editor.Face,
+            playing ? player.PlayMap : editor.Map,
             playing ? null : editor.SelectedSprite, playing ? null : editor.LiveSprite, playing ? null : editor.LiveFrame);
-        if (playing) return;
+        if (playing)
+        {
+            R.DrawText($"Health  {player.Health}", 24, 24, 24, player.Dead ? Color.Red : Color.RayWhite);
+            R.DrawText($"Awake  {player.Awake}    Alive  {player.Alive}", 24, 54, 20, Color.RayWhite);
+            R.DrawText(player.Music ? "Music on" : "Music off", 24, 80, 20, Color.LightGray);
+            R.DrawText("F or click pistol    G rocket    M music    Home restart", 24, 108, 18, Color.LightGray);
+            return;
+        }
         int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;
         R.DrawLine(cx - 8, cy, cx + 8, cy, Color.RayWhite);
         R.DrawLine(cx, cy - 8, cx, cy + 8, Color.RayWhite);

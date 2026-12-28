@@ -220,6 +220,11 @@ public static class Geometry
         }
         if (map.Spawn is { } spawn)
             Require(Valid(new Vector2(spawn.X, spawn.Y)) && float.IsFinite(spawn.Yaw), "Invalid spawn");
+        if (map.SoundStops != null)
+            foreach (var edge in map.SoundStops)
+                Require((uint)edge.A < map.Vertices.Count && (uint)edge.B < map.Vertices.Count && edge.A != edge.B,
+                    "Invalid sound block");
+        Require(map.Music == null || map.Music.Length is >= 1 and <= 8, "Invalid music");
     }
 
     private static bool ValidTexture(string? name) =>

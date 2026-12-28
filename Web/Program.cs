@@ -18,7 +18,7 @@ builder.Services.AddRayforge<StudioGame>(options =>
     options.ScaleMode = CanvasScaleMode.Fill;
     options.AssetMode = AssetMode.Bundled;
 
-    options.EnableAudio = false;
+    options.EnableAudio = true;
     options.RequireUserGesture = false;
 });
 

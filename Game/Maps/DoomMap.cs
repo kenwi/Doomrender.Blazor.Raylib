@@ -64,6 +64,7 @@ public static class DoomMap
 
         var doors = FindDoors(raw);
         var map = BuildLevel(verts, raw, loops, notes, segs, remap, doors);
+        map.Music = DoomSong.ForMap(mapName);
         notes.Doors = doors.Count;
         PlaceThings(map, raw, wad);
         Geometry.Validate(map);
@@ -895,6 +896,14 @@ public static class DoomMap
         }
         if (map.Sectors.Count == 0) throw new InvalidDataException("No convertible sectors");
         if (map.Sectors.Count > 1024) throw new InvalidDataException("Converted map exceeds sector limit");
+        var stops = new HashSet<Edge>();
+        foreach (var seg in segs)
+        {
+            if ((uint)seg.Line >= raw.Lines.Count || seg.A == seg.B) continue;
+            if ((raw.Lines[seg.Line].Flags & 64) == 0) continue;
+            stops.Add(new Edge(seg.A, seg.B));
+        }
+        if (stops.Count > 0) map.SoundStops = [.. stops];
         return map;
     }
 
@@ -930,7 +939,8 @@ public static class DoomMap
                 Elevation = room.Floor,
                 Frame = frame,
                 Family = prefix,
-                Angle = -thing.Angle * MathF.PI / 180f
+                Angle = -thing.Angle * MathF.PI / 180f,
+                Ambush = (thing.Flags & 8) != 0
             });
         }
     }

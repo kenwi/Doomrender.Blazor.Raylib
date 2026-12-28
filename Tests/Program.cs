@@ -176,5 +176,27 @@ Check(split.Map.Sectors.Count == 2 && split.Map.Owners(new Edge(0,1)).Count() ==
     "Following a boundary still draws an adjoining room");
 MovementChecks.Run();
 LibraryChecks.Run();
+WorldChecks.Run();
+
+if (args.Contains("--audio"))
+{
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    Raylib.SetConfigFlags(ConfigFlags.HiddenWindow);
+    Raylib.InitWindow(64, 64, "audio");
+    Raylib.InitAudioDevice();
+    Speaker.Engage();
+    Speaker.StartMusic("D_RUNNIN");
+    Console.WriteLine($"music {(Speaker.MusicOn ? "on" : "off")} after {clock.ElapsedMilliseconds} ms, device {Raylib.IsAudioDeviceReady()}");
+    Speaker.Play("PISTOL", System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero, 0);
+    for (int i = 0; i < 10; i++)
+    {
+        Speaker.Update();
+        Raylib.PollInputEvents();
+    }
+    Speaker.Stop();
+    Raylib.CloseAudioDevice();
+    Raylib.CloseWindow();
+    return;
+}
 
 if (args.Contains("--fullscreen")) DesktopCheck.Run();

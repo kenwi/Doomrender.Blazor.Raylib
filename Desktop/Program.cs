@@ -19,7 +19,7 @@ var options = new GameOptions
     Height = 720,
     ScaleMode = CanvasScaleMode.Fit,
     AssetMode = AssetMode.Bundled,
-    EnableAudio = false,
+    EnableAudio = true,
 };
 if (Environment.GetEnvironmentVariable("DOOMRENDER_FULLSCREEN") is "1" or "true")
     options.ConfigFlags |= Raylib_cs.ConfigFlags.FullscreenMode;

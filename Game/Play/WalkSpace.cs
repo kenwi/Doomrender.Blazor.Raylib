@@ -4,7 +4,8 @@ namespace Doomrender;
 
 internal sealed class WalkSpace
 {
-    private const float Radius = .3f, Height = 1.8f;
+    internal const float Radius = .3f;
+    private const float Height = 1.8f;
     internal const float Step = .55f;
     public float Ceiling { get; private set; }
     private readonly record struct Side(Vector2 A, Vector2 B, int Neighbor, Vector2 Offset, DoorMotion? Door);
@@ -15,6 +16,7 @@ internal sealed class WalkSpace
     private readonly List<int> supportingRooms = [];
     private readonly Side[][] sides;
     private readonly int[] touched;
+    private readonly List<(Vector2 Point, float Radius)> bodies = [];
     private int room;
     private float support;
 
@@ -169,6 +171,60 @@ internal sealed class WalkSpace
         }
     }
 
+    public int Room => room;
+
+    public void Blockers(IReadOnlyList<(Vector2 Point, float Radius)> circles)
+    {
+        bodies.Clear();
+        bodies.AddRange(circles);
+    }
+
+    public int Find(Vector2 point, int guess = -1)
+    {
+        if ((uint)guess < (uint)map.Sectors.Count && Geometry.Contains(map, map.Sectors[guess], point))
+            return guess;
+        for (int i = 0; i < map.Sectors.Count; i++)
+            if (Geometry.Contains(map, map.Sectors[i], point)) return i;
+        return -1;
+    }
+
+    public bool OpenBetween(int a, int b, Edge edge)
+    {
+        if ((uint)a >= (uint)map.Sectors.Count || (uint)b >= (uint)map.Sectors.Count) return false;
+        var left = map.Sectors[a];
+        var right = map.Sectors[b];
+        float roof = Math.Min(left.Sky ? 1e6f : left.Ceiling, right.Sky ? 1e6f : right.Ceiling);
+        if (roof - Math.Max(left.Floor, right.Floor) <= 0.05f) return false;
+        return !Doors.TryGetValue(edge, out var door) || door.Open >= 0.2f;
+    }
+
+    public bool Steer(ref Vector2 position, ref float feet, ref int area, Vector2 delta, float radius, float body)
+    {
+        area = Find(position, area);
+        if (area < 0) return false;
+        if (delta == default)
+        {
+            feet = map.Sectors[area].Floor;
+            return true;
+        }
+        var next = position + delta;
+        if (!Probe(next, feet, Step, radius, body, area, out float floor, out _, out int count, out var normal, out float depth))
+        {
+            next += normal * (depth + .0001f);
+            if (!Probe(next, feet, Step, radius, body, area, out floor, out _, out count, out _, out _))
+                return false;
+        }
+        position = next;
+        feet = floor;
+        for (int i = 0; i < count; i++)
+            if (Geometry.Contains(map, map.Sectors[touched[i]], next))
+            {
+                area = touched[i];
+                break;
+            }
+        return true;
+    }
+
     public float Move(ref Vector2 position, ref Vector2 velocity, float feet, bool grounded, float dt)
     {
         if (velocity == default) return support;
@@ -198,17 +254,31 @@ internal sealed class WalkSpace
         return support;
     }
 
+    private bool Fits(Vector2 center, float feet, float rise, out float floor,
+        out float roof, out int count, out Vector2 normal, out float depth) =>
+        Probe(center, feet, rise, Radius, Height, room, out floor, out roof, out count, out normal, out depth);
+
     // Flood only across edges touched by the cylinder. All overlapping rooms
     // must fit the same vertical span, including both sides of a raised step.
-    private bool Fits(Vector2 center, float feet, float rise, out float floor,
-        out float roof, out int count, out Vector2 normal, out float depth)
+    private bool Probe(Vector2 center, float feet, float rise, float radius, float body, int start,
+        out float floor, out float roof, out int count, out Vector2 normal, out float depth)
     {
         normal = default;
         depth = 0;
-        touched[0] = room;
+        touched[0] = start;
         count = 1;
-        floor = map.Sectors[room].Floor;
-        roof = Roof(map.Sectors[room]);
+        floor = map.Sectors[start].Floor;
+        roof = Roof(map.Sectors[start]);
+        foreach (var (point, reach) in bodies)
+        {
+            var gap = center - point;
+            float limit = radius + reach;
+            if (gap.LengthSquared() >= limit * limit) continue;
+            float apart = gap.Length();
+            normal = apart > 0 ? gap / apart : Vector2.UnitX;
+            depth = limit - apart;
+            return false;
+        }
         for (int i = 0; i < count; i++)
         {
             foreach (var side in sides[touched[i]])
@@ -225,14 +295,14 @@ internal sealed class WalkSpace
                     var half = side.Door!.HalfDepth;
                     delta -= half * Math.Clamp(Vector2.Dot(delta,half) / half.LengthSquared(), -1, 1);
                 }
-                if (delta.LengthSquared() >= Radius * Radius) continue;
+                if (delta.LengthSquared() >= radius * radius) continue;
                 if (!closed && side.Neighbor >= 0)
                 {
                     if (touched.AsSpan(0, count).Contains(side.Neighbor)) continue;
                     var other = map.Sectors[side.Neighbor];
                     float bottom = Math.Max(floor, other.Floor);
                     float top = Math.Min(roof, Roof(other));
-                    if (bottom <= feet + rise && Math.Max(feet, bottom) + Height <= top)
+                    if (bottom <= feet + rise && Math.Max(feet, bottom) + body <= top)
                     {
                         floor = bottom;
                         roof = top;
@@ -242,7 +312,7 @@ internal sealed class WalkSpace
                 }
                 float distance = delta.Length();
                 normal = distance > 0 ? delta / distance : Vector2.Zero;
-                depth = Radius - distance;
+                depth = radius - distance;
                 return false;
             }
         }
