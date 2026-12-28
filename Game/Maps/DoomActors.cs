@@ -7,7 +7,6 @@ internal readonly record struct ActorStats(
     string See, string Active, string PainSound, string Death, string AttackSound,
     bool Melee, Ranged Ranged, string? Shot, int ShotSpeed)
 {
-    public float WorldSpeed => Speed * 35f * DoomMap.Scale;
     public float WorldRadius => Radius * DoomMap.Scale;
     public float WorldHeight => Height * DoomMap.Scale;
     public float MeleeReach => WorldRadius + 0.3f + 64f * DoomMap.Scale;
@@ -41,4 +40,33 @@ internal static class DoomActors
         stats = default;
         return !string.IsNullOrEmpty(family) && Stats.TryGetValue(family, out stats);
     }
+
+    // Walk states call the chase code once per state. Zombiemen step every 4 tics
+    // (70 units per second). Imps step every 3 tics (93.3 units per second).
+    public static int ChaseTics(string? family) => family switch
+    {
+        "TROO" or "BOSS" or "BOS2" or "HEAD" or "SKUL" => 3,
+        "SARG" => 2,
+        _ => 4
+    };
+
+    public static int AttackFrame(string? family) => family == "TROO" ? 2 : 1;
+
+    public static string SeeSound(string? family) => family switch
+    {
+        "POSS" => Pick("POSIT1", "POSIT2", "POSIT3"),
+        "TROO" => Pick("BGSIT1", "BGSIT2"),
+        _ => ""
+    };
+
+    public static string DeathSound(string? family) => family switch
+    {
+        "POSS" => Pick("PODTH1", "PODTH2", "PODTH3"),
+        "TROO" => Pick("BGDTH1", "BGDTH2"),
+        _ => ""
+    };
+
+    public static bool Classic(string? family) => family is "POSS" or "TROO";
+
+    private static string Pick(params string[] names) => names[Random.Shared.Next(names.Length)];
 }

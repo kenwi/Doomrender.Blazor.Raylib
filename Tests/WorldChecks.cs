@@ -70,6 +70,69 @@ public static class WorldChecks
         Check(execution.MoodOf(0) == "Death" && execution.HealthOf(0) < -60 && pit.Sprites[0].Frame == "TROON",
             "Damage past negative spawn health gibs the imp");
 
+        var yard = new Level
+        {
+            Vertices = [new(0, 0), new(12, 0), new(12, 6), new(0, 6)],
+            Sectors = [new() { Loop = [0, 1, 2, 3], Ceiling = 4 }],
+            Sprites = [new() { Position = new(8, 3), Angle = 0, Family = "POSS", Frame = "POSSA1" }]
+        };
+        Geometry.Validate(yard);
+        var idle = new Encounter(yard, new WalkSpace(yard));
+        var behind = new Vector2(2, 3);
+        idle.Update(0.4f, behind, 0, 0, false, false);
+        Check(idle.MoodOf(0) == "Look", "A zombieman facing away stays idle beyond 64 units");
+        idle.Update(0.1f, behind, MathF.PI, 0, true, false);
+        Check(idle.MoodOf(0) == "Chase", "A gunshot wakes a zombieman who is facing away");
+
+        yard.Sprites[0].Angle = MathF.PI;
+        yard.Sprites[0].Position = new(8, 3);
+        var stare = new Encounter(yard, new WalkSpace(yard));
+        stare.Update(0.3f, behind, 0, 0, false, false);
+        Check(stare.MoodOf(0) == "Chase", "A zombieman wakes inside his forward view");
+
+        var point = new Level
+        {
+            Vertices = [new(0, 0), new(6, 0), new(6, 6), new(0, 6)],
+            Sectors = [new() { Loop = [0, 1, 2, 3], Ceiling = 4 }],
+            Sprites = [new() { Position = new(3.4f, 3), Angle = MathF.PI, Family = "POSS", Frame = "POSSA1" }]
+        };
+        Geometry.Validate(point);
+        var aim = new Encounter(point, new WalkSpace(point));
+        var close = new Vector2(2, 3);
+        aim.Update(0.25f, close, 0, 0, false, false);
+        Check(aim.MoodOf(0) == "Chase", "Reaction time holds the first shot");
+        bool shot = false;
+        for (int i = 0; i < 30 && !shot; i++)
+        {
+            aim.Update(0.1f, close, 0, 0, false, false);
+            shot = aim.MoodOf(0) == "Attack";
+        }
+        Check(shot, "A zombieman fires after the reaction delay");
+
+        var claw = new Level
+        {
+            Vertices = [new(0, 0), new(6, 0), new(6, 6), new(0, 6)],
+            Sectors = [new() { Loop = [0, 1, 2, 3], Ceiling = 4 }],
+            Sprites = [new() { Position = new(3.2f, 3), Angle = MathF.PI, Family = "TROO", Frame = "TROOA1" }]
+        };
+        Geometry.Validate(claw);
+        var imp = new Encounter(claw, new WalkSpace(claw));
+        for (int i = 0; i < 12; i++) imp.Update(0.1f, close, 0, 1.6f, false, false);
+        Check(imp.Health < 100 && claw.Sprites.All(s => s.Family != "BAL1"),
+            "An imp in melee range claws instead of throwing a fireball");
+
+        var troop = new Level
+        {
+            Vertices = [new(0, 0), new(6, 0), new(6, 6), new(0, 6)],
+            Sectors = [new() { Loop = [0, 1, 2, 3], Ceiling = 4 }],
+            Sprites = [new() { Position = new(3, 3), Family = "POSS", Frame = "POSSA1" }]
+        };
+        Geometry.Validate(troop);
+        var dead = new Encounter(troop, new WalkSpace(troop));
+        dead.HurtSprite(0, 100);
+        Check(dead.MoodOf(0) == "Death" && troop.Sprites.Count(s => s.Family == "CLIP") == 1,
+            "A killed zombieman drops a clip");
+
         string wadPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Assets", "DOOM2.WAD"));
         if (!File.Exists(wadPath))
         {

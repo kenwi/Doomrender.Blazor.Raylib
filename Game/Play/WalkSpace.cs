@@ -198,7 +198,8 @@ internal sealed class WalkSpace
         return !Doors.TryGetValue(edge, out var door) || door.Open >= 0.2f;
     }
 
-    public bool Steer(ref Vector2 position, ref float feet, ref int area, Vector2 delta, float radius, float body)
+    public bool Steer(ref Vector2 position, ref float feet, ref int area, Vector2 delta, float radius, float body,
+        float climb = Step)
     {
         area = Find(position, area);
         if (area < 0) return false;
@@ -208,10 +209,10 @@ internal sealed class WalkSpace
             return true;
         }
         var next = position + delta;
-        if (!Probe(next, feet, Step, radius, body, area, out float floor, out _, out int count, out var normal, out float depth))
+        if (!Probe(next, feet, climb, radius, body, area, out float floor, out _, out int count, out var normal, out float depth))
         {
             next += normal * (depth + .0001f);
-            if (!Probe(next, feet, Step, radius, body, area, out floor, out _, out count, out _, out _))
+            if (!Probe(next, feet, climb, radius, body, area, out floor, out _, out count, out _, out _))
                 return false;
         }
         position = next;
