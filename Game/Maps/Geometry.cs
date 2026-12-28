@@ -216,6 +216,7 @@ public static class Geometry
             bool framed = !string.IsNullOrEmpty(sprite!.Frame);
             Require(framed ? sprite.Frame!.Length is >= 4 and <= 8 : (uint)sprite.Image < Palette.Images.Length,
                 "Invalid sprite");
+            Require(sprite.Family == null || sprite.Family.Length == 4, "Invalid sprite");
         }
         if (map.Spawn is { } spawn)
             Require(Valid(new Vector2(spawn.X, spawn.Y)) && float.IsFinite(spawn.Yaw), "Invalid spawn");

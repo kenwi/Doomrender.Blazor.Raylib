@@ -6,7 +6,7 @@ namespace Doomrender;
 
 internal sealed class WadSprites : IDisposable
 {
-    private readonly record struct Frame(Texture2D Texture, int Width, int Height, int Left, int Top, byte[] Rgba);
+    private readonly record struct Frame(Texture2D Texture, int Width, int Height, int Left, int Top, int Overhang, byte[] Rgba);
     private readonly WadStore store;
     private readonly Dictionary<string, Frame> frames = new(StringComparer.Ordinal);
 
@@ -54,7 +54,27 @@ internal sealed class WadSprites : IDisposable
         var texture = R.LoadTextureFromImage(image);
         R.UnloadImage(image);
         R.SetTextureFilter(texture, TextureFilter.Point);
-        return new Frame(texture, picture.Width, picture.Height, picture.Left, picture.Top, picture.Rgba);
+        return new Frame(texture, picture.Width, picture.Height, picture.Left, picture.Top, Overhang(picture), picture.Rgba);
+    }
+
+    // Doom origins sit a few pixels above the lowest opaque row, so those pixels
+    // fall through the floor unless the billboard is raised by that overhang.
+    private static int Overhang(DoomPicture picture)
+    {
+        int lowest = -1;
+        for (int y = 0; y < picture.Height; y++)
+        for (int x = 0; x < picture.Width; x++)
+            if (picture.Rgba[(y * picture.Width + x) * 4 + 3] != 0)
+                lowest = y;
+        return Math.Max(0, lowest - picture.Top);
+    }
+
+    public float FloorLift(string name)
+    {
+        if (!frames.TryGetValue(name, out var frame) &&
+            !(TryGet(name, out _, out _, out _) && frames.TryGetValue(name, out frame)))
+            return 0;
+        return frame.Overhang * DoomMap.Scale;
     }
 
     public bool Opaque(string name, bool flip, float u, float v)

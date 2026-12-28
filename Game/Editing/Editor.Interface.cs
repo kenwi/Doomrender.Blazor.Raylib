@@ -251,7 +251,15 @@ public sealed partial class Editor
             case Kind.Sprite:
                 var sprite = Map.Sprites[selected.Id];
                 if (!string.IsNullOrEmpty(sprite.Frame))
-                    Step("Animation", AnimationLabel(sprite), d => CycleAnimation(sprite, d));
+                {
+                    if (SpriteCycles(sprite).Length > 0)
+                    {
+                        Step("Cycle", CycleLabel(sprite), d => CycleSequence(sprite, d));
+                        Step("Speed", SpeedLabel, AdjustSpeed);
+                        ActionRow(PlayingCycle ? "Stop" : "Play", () => ToggleCycle(sprite), PlayingCycle);
+                    }
+                    Step("Frame", FrameLabel(sprite), d => CycleAnimation(sprite, d));
+                }
                 else
                     Choice("Image", Images, sprite.Image, v => Edit(() => sprite.Image = v));
                 Number("Offset X", sprite.OffsetX, v => sprite.OffsetX = v, .1f);
@@ -422,8 +430,14 @@ public sealed partial class Editor
             var sprite = Map.Sprites[index];
             if (!string.IsNullOrEmpty(sprite.Frame))
             {
-                Note(sprite.Frame[..Math.Min(4, sprite.Frame.Length)], true);
-                Step("Animation", AnimationLabel(sprite), d => CycleAnimation(sprite, d));
+                Note(sprite.Family ?? sprite.Frame[..Math.Min(4, sprite.Frame.Length)], true);
+                if (SpriteCycles(sprite).Length > 0)
+                {
+                    Step("Cycle", CycleLabel(sprite), d => CycleSequence(sprite, d));
+                    Step("Speed", SpeedLabel, AdjustSpeed);
+                    ActionRow(PlayingCycle ? "Stop" : "Play", () => ToggleCycle(sprite), PlayingCycle);
+                }
+                Step("Frame", FrameLabel(sprite), d => CycleAnimation(sprite, d));
             }
             Note($"X  {sprite.Position.X:0.##}      Y  {sprite.Position.Y:0.##}");
         }

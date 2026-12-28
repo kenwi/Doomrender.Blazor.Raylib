@@ -229,7 +229,7 @@ internal sealed partial class SceneRenderer : IDisposable
     }
 
     public void Draw(Camera3D camera, bool lighting = false, IReadOnlyDictionary<Edge,DoorMotion>? motion = null,
-        FaceId? selected = null, Level? map = null, int? sprite = null)
+        FaceId? selected = null, Level? map = null, int? sprite = null, int? liveSprite = null, string? liveFrame = null)
     {
         lighting = lighting && sectorLighting.EnsureLoaded(materials[0].Shader);
         SetColors(lighting);
@@ -245,10 +245,11 @@ internal sealed partial class SceneRenderer : IDisposable
         bool cutout = !lighting && spriteCutout.EnsureLoaded(materials[0].Shader);
         if (cutout) R.BeginShaderMode(spriteCutout.Shader);
         DrawBatches(lighting, masked: true);
-        foreach (var (placed,tint,lift,origin) in sprites.OrderByDescending(s =>
-            Vector3.DistanceSquared(camera.Position,At(s.Sprite.Position,s.Sprite.Elevation))))
+        foreach (var (placed,tint,lift,origin,index) in sprites.Select((s, i) => (s.Sprite, s.Lit, s.Lift, s.Base, i))
+            .OrderByDescending(s => Vector3.DistanceSquared(camera.Position, At(s.Sprite.Position, s.Sprite.Elevation))))
         {
-            if (!Resolve(camera, right, placed, lift, origin, out var texture, out var size,
+            var shown = liveSprite == index && liveFrame != null ? placed with { Frame = liveFrame } : placed;
+            if (!Resolve(camera, right, shown, lift, origin, out var texture, out var size,
                     out var billboardOrigin, out bool flip, out _, out var anchor))
                 continue;
             var source = flip
@@ -258,11 +259,12 @@ internal sealed partial class SceneRenderer : IDisposable
         }
         if (lighting || cutout) R.EndShaderMode();
         if (selected is { } face && map != null) FacePicker.Draw(map, face);
-        if (sprite is { } index) DrawSprite(camera, right, index);
+        if (sprite is { } selectedIndex) DrawSprite(camera, right, selectedIndex, liveSprite, liveFrame);
         R.EndMode3D();
     }
 
-    public int PickSprite(Level map, Camera3D camera, Ray ray, out float distance)
+    public int PickSprite(Level map, Camera3D camera, Ray ray, out float distance,
+        int? liveSprite = null, string? liveFrame = null)
     {
         distance = float.PositiveInfinity;
         if (sprites.Length != map.Sprites.Count) return -1;
@@ -271,6 +273,7 @@ internal sealed partial class SceneRenderer : IDisposable
         for (int i = 0; i < sprites.Length; i++)
         {
             var (placed, _, lift, origin) = sprites[i];
+            if (liveSprite == i && liveFrame != null) placed = placed with { Frame = liveFrame };
             if (!Resolve(camera, right, placed, lift, origin, out _, out var size, out var billboardOrigin,
                     out bool flip, out string? lump, out var anchor))
                 continue;
@@ -312,13 +315,16 @@ internal sealed partial class SceneRenderer : IDisposable
         }
         anchor = At(sprite.Position, sprite.Elevation + ((lift?.Floor ?? floor) - floor))
             + right * sprite.OffsetX + camera.Up * sprite.OffsetY;
+        if (wadSprite && lump != null)
+            anchor.Y += wadSprites.FloorLift(lump);
         return true;
     }
 
-    private void DrawSprite(Camera3D camera, Vector3 right, int index)
+    private void DrawSprite(Camera3D camera, Vector3 right, int index, int? liveSprite, string? liveFrame)
     {
         if ((uint)index >= (uint)sprites.Length) return;
         var (placed, _, lift, origin) = sprites[index];
+        if (liveSprite == index && liveFrame != null) placed = placed with { Frame = liveFrame };
         if (!Resolve(camera, right, placed, lift, origin, out _, out var size, out var billboardOrigin,
                 out _, out _, out var anchor))
             return;

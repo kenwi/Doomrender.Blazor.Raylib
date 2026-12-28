@@ -111,6 +111,7 @@ public sealed class Preview : IDisposable
         if (playing) player.Update(deltaTime,delta);
         else
         {
+            editor.AdvanceSprites(deltaTime);
             flight.Update(deltaTime,delta);
             bool captured = capture.IsCaptured;
             editor.UpdateFlyEdit();
@@ -142,7 +143,8 @@ public sealed class Preview : IDisposable
     private void PickView(Editor editor, Ray ray, Camera3D camera)
     {
         var face = FacePicker.Pick(editor.Map, ray, out float faceDistance);
-        int sprite = scene!.PickSprite(editor.Map, camera, ray, out float spriteDistance);
+        int sprite = scene!.PickSprite(editor.Map, camera, ray, out float spriteDistance,
+            editor.LiveSprite, editor.LiveFrame);
         if (sprite >= 0 && (face == null || spriteDistance < faceDistance))
             editor.SelectSprite(sprite);
         else
@@ -159,7 +161,8 @@ public sealed class Preview : IDisposable
             target = R.LoadRenderTexture(w,h);
         }
         R.BeginTextureMode(target);
-        scene!.Draw(flight.Camera,lighting, selected: editor.Face, map: editor.Map, sprite: editor.SelectedSprite);
+        scene!.Draw(flight.Camera,lighting, selected: editor.Face, map: editor.Map, sprite: editor.SelectedSprite,
+            liveSprite: editor.LiveSprite, liveFrame: editor.LiveFrame);
         R.EndTextureMode();
         R.DrawTextureRec(target.Texture,new Rectangle(0,0,w,-h),new Vector2(bounds.X,bounds.Y),Color.White);
     }
@@ -167,7 +170,7 @@ public sealed class Preview : IDisposable
     public void Draw(bool captured, bool lighting, Editor editor)
     {
         scene!.Draw(Camera,lighting,playing ? player.Doors : null, playing ? null : editor.Face, editor.Map,
-            playing ? null : editor.SelectedSprite);
+            playing ? null : editor.SelectedSprite, playing ? null : editor.LiveSprite, playing ? null : editor.LiveFrame);
         if (playing) return;
         int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;
         R.DrawLine(cx - 8, cy, cx + 8, cy, Color.RayWhite);

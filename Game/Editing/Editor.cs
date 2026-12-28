@@ -110,6 +110,7 @@ public sealed partial class Editor(Level level)
         EndDrag();
         selected = hover = default;
         Face = null;
+        StopPlayback();
         SelectedSprite = null;
         draft.Clear();
     }
@@ -271,6 +272,7 @@ public sealed partial class Editor(Level level)
         previous = mouse;
         mouse = R.GetMousePosition();
         SyncFace();
+        AdvanceSprites(dt);
         if (fit) Frame();
         if (!Busy && !Shift && Key(KeyboardKey.Tab)) ToggleSplit();
         if (!Busy && Key(KeyboardKey.H)) ToggleQuiet();

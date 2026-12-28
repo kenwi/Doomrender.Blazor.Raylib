@@ -929,6 +929,7 @@ public static class DoomMap
                 Position = position,
                 Elevation = room.Floor,
                 Frame = frame,
+                Family = prefix,
                 Angle = -thing.Angle * MathF.PI / 180f
             });
         }
