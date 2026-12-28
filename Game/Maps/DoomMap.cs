@@ -22,6 +22,10 @@ public static class DoomMap
     public const float Scale = 1f / 32f;
     public const float Eye = 41f * Scale;
 
+    // Doom Y grows north. Negate it so east stays on the right in Y-up 3D
+    // and the 2D editor matches the automap.
+    private static Vector2 World(int x, int y) => new(x * Scale, -y * Scale);
+
     public static DoomConversion Convert(byte[] wadBytes, string mapName)
     {
         var wad = WadFile.Read(wadBytes);
@@ -29,11 +33,13 @@ public static class DoomMap
         var (verts, segs, splits, remap) = MergeAndSplit(raw.Vertices, raw.Lines, raw.Sides);
         var (halfEdges, cycles) = ExtractCycles(verts, segs);
         var faces = BuildFaces(verts, halfEdges, cycles);
+        AddVoidHoles(verts, halfEdges, cycles, faces);
         var notes = new ConvertNotes { Splits = splits, Faces = faces.Count };
         var loops = new List<(int Sector, List<int> Loop)>();
         var used = new HashSet<int>();
         for (int i = 0; i < faces.Count; i++)
         {
+            if (faces[i].Void) continue;
             var holes = HoleOutlines(verts, faces, faces[i].Children);
             try
             {
@@ -112,6 +118,7 @@ public static class DoomMap
         public int Sector { get; init; }
         public double Area { get; init; }
         public int Parent { get; set; } = -1;
+        public bool Void { get; init; }
         public List<int> Children { get; } = [];
     }
 
@@ -353,6 +360,44 @@ public static class DoomMap
             if (best >= 0) faces[best].Children.Add(i);
         }
         return faces;
+    }
+
+    // One-sided pillar loops face the surrounding sector, so their room-side
+    // cycle has positive area and was dropped. Keep those as holes, not floors.
+    private static void AddVoidHoles(List<(int X, int Y)> verts, List<HalfEdge> half,
+        List<List<int>> cycles, List<Face> faces)
+    {
+        foreach (var cycle in cycles)
+        {
+            var points = cycle.Select(i => half[i].A).ToList();
+            if (points.Distinct().Count() < 3) continue;
+            double area = SignedArea(verts, points);
+            if (area <= 0) continue;
+            int sector = MajoritySector(half, cycle);
+            if (sector < 0 || cycle.Any(i => half[i].Left >= 0)) continue;
+            var sample = InteriorSample(verts, points);
+            int parent = -1;
+            double parentArea = 0;
+            bool nested = false;
+            for (int i = 0; i < faces.Count; i++)
+            {
+                if (faces[i].Void || !Contains(verts, faces[i].Points, sample)) continue;
+                if (faces[i].Sector != sector)
+                {
+                    nested = true;
+                    break;
+                }
+                double faceArea = Math.Abs(faces[i].Area);
+                if (parent < 0 || faceArea < parentArea)
+                {
+                    parent = i;
+                    parentArea = faceArea;
+                }
+            }
+            if (nested || parent < 0) continue;
+            faces.Add(new Face { Points = points, Sector = sector, Area = area, Void = true, Parent = parent });
+            faces[parent].Children.Add(faces.Count - 1);
+        }
     }
 
     private static int MajoritySector(List<HalfEdge> half, List<int> cycle)
@@ -780,7 +825,7 @@ public static class DoomMap
     {
         var map = new Level();
         foreach (var (x, y) in verts)
-            map.Vertices.Add(new Vector2(x * Scale, y * Scale));
+            map.Vertices.Add(World(x, y));
         var byEdge = new Dictionary<(int, int), Segment>();
         foreach (var seg in segs)
             byEdge[(Math.Min(seg.A, seg.B), Math.Max(seg.A, seg.B))] = seg;
@@ -846,14 +891,14 @@ public static class DoomMap
     {
         foreach (var thing in raw.Things)
         {
-            var position = new Vector2(thing.X * Scale, thing.Y * Scale);
+            var position = World(thing.X, thing.Y);
             if (thing.Type == 1)
             {
                 map.Spawn = new SpawnPoint
                 {
                     X = position.X,
                     Y = position.Y,
-                    Yaw = thing.Angle * MathF.PI / 180f
+                    Yaw = -thing.Angle * MathF.PI / 180f
                 };
                 continue;
             }

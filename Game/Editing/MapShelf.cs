@@ -23,7 +23,20 @@ internal sealed class MapShelf
     public Editor Current { get; private set; } = null!;
     public bool Visible => mode != Panel.Closed;
 
-    public void Start() => Example(0);
+    public void Start()
+    {
+        EnsureWad();
+        if (wad != null && wadMaps.Contains("MAP01"))
+        {
+            try
+            {
+                OpenWadMap("MAP01");
+                return;
+            }
+            catch (Exception e) { error = e.Message; }
+        }
+        Example(0);
+    }
 
     private void Example(int index)
     {
@@ -73,11 +86,13 @@ internal sealed class MapShelf
         catch (Exception e) { wad = null; wadMaps = []; error = e.Message; }
     }
 
-    private void OpenWadMap(int index)
+    private void OpenWadMap(int index) => OpenWadMap(wadMaps[index]);
+
+    private void OpenWadMap(string name)
     {
         if (wad == null) throw new InvalidDataException("DOOM2.WAD is not loaded");
-        var converted = DoomMap.Convert(wad, wadMaps[index]);
-        Add(converted.Map, wadMaps[index]);
+        var converted = DoomMap.Convert(wad, name);
+        Add(converted.Map, name);
         Current.Notify(converted.Summary);
     }
 
