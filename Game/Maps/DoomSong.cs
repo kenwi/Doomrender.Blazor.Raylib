@@ -2,7 +2,7 @@ namespace Doomrender;
 
 public readonly record struct SongEvent(float Time, int Channel, SongKind Kind, int A, int B);
 
-public enum SongKind { NoteOn, NoteOff, Volume, End }
+public enum SongKind { NoteOn, NoteOff, Volume, Program, Bend, End }
 
 public static class DoomSong
 {
@@ -56,6 +56,9 @@ public static class DoomSong
                     events.Add(new(time, channel, SongKind.NoteOn, note & 127, velocity));
                     break;
                 case 2:
+                    if (cursor >= lump.Length) return [.. events];
+                    events.Add(new(time, channel, SongKind.Bend, lump[cursor++], 0));
+                    break;
                 case 3:
                     if (cursor >= lump.Length) return [.. events];
                     cursor++;
@@ -64,7 +67,8 @@ public static class DoomSong
                     if (cursor + 1 >= lump.Length) return [.. events];
                     int controller = lump[cursor++];
                     int value = lump[cursor++];
-                    if (controller == 3) events.Add(new(time, channel, SongKind.Volume, value & 127, 0));
+                    if (controller == 0) events.Add(new(time, channel, SongKind.Program, value & 127, 0));
+                    else if (controller == 3) events.Add(new(time, channel, SongKind.Volume, value & 127, 0));
                     break;
                 case 6:
                     events.Add(new(time, channel, SongKind.End, 0, 0));

@@ -15,6 +15,10 @@ internal static class Speaker
     private static readonly List<(string Name, Sound Alias)> voices = [];
     private static Music music;
     private static bool musicLoaded;
+    private static AudioStream stream;
+    private static bool streamOn;
+    private static DoomFm.Player? fm;
+    private static readonly short[] chunk = new short[2048];
     private static GCHandle musicPin;
     private static byte[]? musicBytes;
     public static bool MusicOn { get; private set; }
@@ -36,6 +40,18 @@ internal static class Speaker
         if (!TryLump(lump, out var found) || !found.Name.StartsWith("D_", StringComparison.Ordinal)) return;
         var score = DoomSong.Read(wadBytes.AsSpan(found.Position, found.Size));
         if (score.Length == 0) return;
+        fm = DoomFm.Player.Open(Instruments(), score, 22050);
+        if (fm != null)
+        {
+            R.SetAudioStreamBufferSizeDefault(chunk.Length);
+            stream = R.LoadAudioStream(22050, 16, 1);
+            R.SetAudioStreamVolume(stream, 0.45f);
+            R.PlayAudioStream(stream);
+            Feed();
+            Feed();
+            streamOn = MusicOn = true;
+            return;
+        }
         var wav = SongWav(score);
         if (musicPin.IsAllocated) musicPin.Free();
         musicBytes = wav;
@@ -60,15 +76,34 @@ internal static class Speaker
 
     public static void ToggleMusic()
     {
-        if (!musicLoaded) return;
+        if (!musicLoaded && !streamOn) return;
         MusicOn = !MusicOn;
+        if (streamOn)
+        {
+            if (MusicOn) R.ResumeAudioStream(stream);
+            else R.PauseAudioStream(stream);
+            return;
+        }
         if (MusicOn) R.ResumeMusicStream(music);
         else R.PauseMusicStream(music);
     }
 
     public static void Update()
     {
+        if (streamOn && MusicOn && fm != null)
+        {
+            for (int i = 0; i < 4 && R.IsAudioStreamProcessed(stream); i++)
+                Feed();
+            return;
+        }
         if (musicLoaded && MusicOn) R.UpdateMusicStream(music);
+    }
+
+    private static void Feed()
+    {
+        if (fm == null) return;
+        fm.Read(chunk);
+        R.UpdateAudioStream(stream, chunk, chunk.Length);
     }
 
     public static void Stop()
@@ -168,12 +203,26 @@ internal static class Speaker
 
     private static void StopMusic()
     {
+        if (streamOn)
+        {
+            R.StopAudioStream(stream);
+            R.UnloadAudioStream(stream);
+            streamOn = false;
+            fm = null;
+            MusicOn = false;
+        }
         if (!musicLoaded) return;
         R.StopMusicStream(music);
         R.UnloadMusicStream(music);
         if (musicPin.IsAllocated) musicPin.Free();
         musicBytes = null;
         musicLoaded = MusicOn = false;
+    }
+
+    private static ReadOnlySpan<byte> Instruments()
+    {
+        if (wad == null || wadBytes == null || !TryLump("GENMIDI", out var lump)) return [];
+        return wadBytes.AsSpan(lump.Position, lump.Size);
     }
 
     private static byte[] SongWav(SongEvent[] events)

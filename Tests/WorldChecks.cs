@@ -147,8 +147,15 @@ public static class WorldChecks
             "Pistol lump decodes to PCM");
         var songLump = wad.Lumps.First(l => l.Name == "D_RUNNIN");
         var song = DoomSong.Read(wadBytes.AsSpan(songLump.Position, songLump.Size));
-        Check(song.Count(e => e.Kind == SongKind.NoteOn) > 20 && song[^1].Kind == SongKind.End && song[^1].Time > 20,
+        Check(song.Count(e => e.Kind == SongKind.NoteOn) > 20 && song.Any(e => e.Kind == SongKind.Program) &&
+            song[^1].Kind == SongKind.End && song[^1].Time > 20,
             "MAP01 music parses to a timed score");
+        var genmidi = wad.Lumps.First(l => l.Name == "GENMIDI");
+        var music = DoomFm.Render(wadBytes.AsSpan(genmidi.Position, genmidi.Size), song, 22050, 22050 * 4);
+        int voiced = 0;
+        for (int i = 22050; i < music.Length; i += 40)
+            if (Math.Abs(music[i]) > 1000) voiced++;
+        Check(music.Length == 22050 * 4 && voiced > 40, "MAP01 music plays through the Sound Blaster instruments");
         var map = DoomMap.Convert(wadBytes, "MAP01");
         Check(map.Map.Music == "D_RUNNIN", "MAP01 selects its music lump");
         Check(map.Map.SoundStops is { Count: > 0 }, "MAP01 keeps sound-block lines");
