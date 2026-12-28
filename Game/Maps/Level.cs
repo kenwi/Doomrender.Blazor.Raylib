@@ -143,6 +143,8 @@ public sealed record Sprite
     public int Image { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Frame { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float Angle { get; set; }
 }
 
 public sealed class SpawnPoint

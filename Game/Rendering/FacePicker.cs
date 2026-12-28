@@ -7,8 +7,11 @@ internal static class FacePicker
 {
     private static Vector3 At(Vector2 p, float h) => new(p.X, h, p.Y);
 
-    public static FaceId? Pick(Level map, Ray ray)
+    public static FaceId? Pick(Level map, Ray ray) => Pick(map, ray, out _);
+
+    public static FaceId? Pick(Level map, Ray ray, out float distance)
     {
+        distance = float.PositiveInfinity;
         var origin = ray.Position;
         var direction = ray.Direction;
         if (direction.LengthSquared() < 1e-12f) return null;
@@ -19,8 +22,8 @@ internal static class FacePicker
 
         void Consider(FaceId id, Vector3 a, Vector3 b, Vector3 c)
         {
-            if (!Hit(origin, direction, a, b, c, out float distance) || distance >= bestDistance) return;
-            bestDistance = distance;
+            if (!Hit(origin, direction, a, b, c, out float hit) || hit >= bestDistance) return;
+            bestDistance = hit;
             best = id;
         }
 
@@ -53,6 +56,7 @@ internal static class FacePicker
                 else Quad(id, At(side.A, height), At(side.B, height), At(c, height), At(d, height));
             }
         }
+        distance = bestDistance;
         return best;
 
         void Wall(FaceId id, Vector2 a, Vector2 b, WallSpan span) =>

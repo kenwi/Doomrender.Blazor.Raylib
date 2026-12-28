@@ -110,6 +110,7 @@ public sealed partial class Editor(Level level)
         EndDrag();
         selected = hover = default;
         Face = null;
+        SelectedSprite = null;
         draft.Clear();
     }
 

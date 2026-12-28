@@ -211,7 +211,8 @@ public static class Geometry
         foreach (var sprite in map.Sprites)
         {
             Require(sprite != null && Valid(sprite.Position) && Bounded(sprite.Elevation) &&
-                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY), "Invalid sprite");
+                Bounded(sprite.OffsetX) && Bounded(sprite.OffsetY) && float.IsFinite(sprite.Angle),
+                "Invalid sprite");
             bool framed = !string.IsNullOrEmpty(sprite!.Frame);
             Require(framed ? sprite.Frame!.Length is >= 4 and <= 8 : (uint)sprite.Image < Palette.Images.Length,
                 "Invalid sprite");

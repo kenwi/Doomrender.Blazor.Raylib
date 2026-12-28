@@ -250,7 +250,10 @@ public sealed partial class Editor
                 break;
             case Kind.Sprite:
                 var sprite = Map.Sprites[selected.Id];
-                Choice("Image", Images, sprite.Image, v => Edit(() => sprite.Image = v));
+                if (!string.IsNullOrEmpty(sprite.Frame))
+                    Step("Animation", AnimationLabel(sprite), d => CycleAnimation(sprite, d));
+                else
+                    Choice("Image", Images, sprite.Image, v => Edit(() => sprite.Image = v));
                 Number("Offset X", sprite.OffsetX, v => sprite.OffsetX = v, .1f);
                 Number("Offset Y", sprite.OffsetY, v => sprite.OffsetY = v, .1f);
                 Number("Elevation", sprite.Elevation, v => sprite.Elevation = v, .1f);
@@ -363,7 +366,73 @@ public sealed partial class Editor
         {
             y += 12;
             ActionRow("Look", () => ResumeLookRequested = true, true);
-            Note("Click   Select face");
+            Note("Click   Select face or sprite");
+            Note("WASD    Fly     Q/E  Height");
+            Note("Ctrl+Z  Undo");
+        }
+    }
+
+    public void SpriteInterface(bool draw, bool fly)
+    {
+        ResumeLookRequested = false;
+        int x = Width - Panel + 18, y = 86;
+        const int span = Panel - 36;
+        bool Button(int left, int top, int width, string title, bool active = false)
+        {
+            bool hot = mouse.X >= left && mouse.X < left + width && mouse.Y >= top && mouse.Y < top + 32;
+            if (!draw) return hot;
+            R.DrawRectangle(left, top, width, 32, active ? Amber : hot ? Line : Raised);
+            if (hot) R.DrawRectangle(left, top + 30, width, 2, Amber);
+            Label(title, left + (width - R.MeasureText(title, 16)) / 2, top + 8, active ? Ink : Text);
+            return false;
+        }
+        void Note(string note, bool highlight = false)
+        {
+            if (draw) Label(note, x, y, highlight ? Amber : Muted, 15);
+            y += 26;
+        }
+        void ActionRow(string title, Action action, bool active = false)
+        {
+            if (Button(x, y, span, title, active)) action();
+            y += 42;
+        }
+        void Step(string title, string value, Action<int> adjust)
+        {
+            if (draw)
+            {
+                Label(title, x, y + 8, Muted);
+                Label(value, x + 169 - R.MeasureText(value, 16) / 2, y + 8, Text);
+            }
+            if (Button(x + 94, y, 30, "-")) adjust(-1);
+            if (Button(x + span - 30, y, 30, "+")) adjust(1);
+            y += 42;
+        }
+
+        if (draw)
+        {
+            R.DrawRectangle(Width - Panel, 0, Panel, Height, Surface);
+            R.DrawRectangle(Width - Panel, 0, 1, Height, Line);
+            Label("SPRITE", x, 16, Amber, 14);
+            string title = SelectedSprite is { } id ? $"Sprite {id:00}" : "No sprite selected";
+            Label(title, x, 39, Text, 22);
+            R.DrawRectangle(x, 71, span, 1, Line);
+        }
+        if (SelectedSprite is { } index && (uint)index < (uint)Map.Sprites.Count)
+        {
+            var sprite = Map.Sprites[index];
+            if (!string.IsNullOrEmpty(sprite.Frame))
+            {
+                Note(sprite.Frame[..Math.Min(4, sprite.Frame.Length)], true);
+                Step("Animation", AnimationLabel(sprite), d => CycleAnimation(sprite, d));
+            }
+            Note($"X  {sprite.Position.X:0.##}      Y  {sprite.Position.Y:0.##}");
+        }
+        else Note("Click an enemy sprite.");
+        if (fly)
+        {
+            y += 12;
+            ActionRow("Look", () => ResumeLookRequested = true, true);
+            Note("Click   Select face or sprite");
             Note("WASD    Fly     Q/E  Height");
             Note("Ctrl+Z  Undo");
         }

@@ -71,7 +71,7 @@ public sealed class Preview : IDisposable
             var bounds = editor.PreviewBounds;
             var local = R.GetMousePosition() - new Vector2(bounds.X, bounds.Y);
             var ray = R.GetScreenToWorldRayEx(local, flight.Camera, (int)bounds.Width, (int)bounds.Height);
-            editor.SelectFace(FacePicker.Pick(editor.Map, ray));
+            PickView(editor, ray, flight.Camera);
         }
         if (!editor.OverPreview) return;
         if (R.IsKeyPressed(KeyboardKey.Home)) flight.Reset(editor.Map);
@@ -81,7 +81,7 @@ public sealed class Preview : IDisposable
     public void Update(float deltaTime, Editor editor, IMouseCapture capture)
     {
         if (R.IsKeyPressed(playing ? KeyboardKey.R : KeyboardKey.P) ||
-            R.IsKeyPressed(KeyboardKey.Escape) && (playing || editor.Face == null))
+            R.IsKeyPressed(KeyboardKey.Escape) && (playing || editor.Face == null && editor.SelectedSprite == null))
         {
             Active = false;
             playing = false;
@@ -91,7 +91,7 @@ public sealed class Preview : IDisposable
             ModeChanged?.Invoke(false);
             return;
         }
-        if (!playing && R.IsKeyPressed(KeyboardKey.Escape) && editor.Face != null)
+        if (!playing && R.IsKeyPressed(KeyboardKey.Escape) && (editor.Face != null || editor.SelectedSprite != null))
         {
             editor.ClearFace();
             FaceEditChanged?.Invoke(false);
@@ -127,8 +127,8 @@ public sealed class Preview : IDisposable
                 var screen = captured
                     ? new Vector2(R.GetScreenWidth() / 2f, R.GetScreenHeight() / 2f)
                     : R.GetMousePosition();
-                editor.SelectFace(FacePicker.Pick(editor.Map, R.GetScreenToWorldRay(screen, flight.Camera)));
-                if (editor.Face != null)
+                PickView(editor, R.GetScreenToWorldRay(screen, flight.Camera), flight.Camera);
+                if (editor.Face != null || editor.SelectedSprite != null)
                 {
                     capture.Release();
                     FaceEditChanged?.Invoke(true);
@@ -137,6 +137,16 @@ public sealed class Preview : IDisposable
             }
         }
         Sync(editor);
+    }
+
+    private void PickView(Editor editor, Ray ray, Camera3D camera)
+    {
+        var face = FacePicker.Pick(editor.Map, ray, out float faceDistance);
+        int sprite = scene!.PickSprite(editor.Map, camera, ray, out float spriteDistance);
+        if (sprite >= 0 && (face == null || spriteDistance < faceDistance))
+            editor.SelectSprite(sprite);
+        else
+            editor.SelectFace(face);
     }
 
     public void DrawSplit(Rectangle bounds, bool lighting, Editor editor)
@@ -149,22 +159,25 @@ public sealed class Preview : IDisposable
             target = R.LoadRenderTexture(w,h);
         }
         R.BeginTextureMode(target);
-        scene!.Draw(flight.Camera,lighting, selected: editor.Face, map: editor.Map);
+        scene!.Draw(flight.Camera,lighting, selected: editor.Face, map: editor.Map, sprite: editor.SelectedSprite);
         R.EndTextureMode();
         R.DrawTextureRec(target.Texture,new Rectangle(0,0,w,-h),new Vector2(bounds.X,bounds.Y),Color.White);
     }
 
     public void Draw(bool captured, bool lighting, Editor editor)
     {
-        scene!.Draw(Camera,lighting,playing ? player.Doors : null, playing ? null : editor.Face, editor.Map);
+        scene!.Draw(Camera,lighting,playing ? player.Doors : null, playing ? null : editor.Face, editor.Map,
+            playing ? null : editor.SelectedSprite);
         if (playing) return;
         int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;
         R.DrawLine(cx - 8, cy, cx + 8, cy, Color.RayWhite);
         R.DrawLine(cx, cy - 8, cx, cy + 8, Color.RayWhite);
         if (editor.Face != null)
             editor.FaceInterface(true, fly: true);
+        else if (editor.SelectedSprite != null)
+            editor.SpriteInterface(true, fly: true);
         string look = captured ? "Mouse" : "Click to look";
-        const string controls = "P  Editor    WASD  Fly    Q/E  Height    Click  Face";
+        const string controls = "P  Editor    WASD  Fly    Q/E  Height    Click  Face or sprite";
         string hints = $"{controls}    {look} / Arrows  Look    Home  Reset    L  Light {(lighting ? "ON" : "OFF")}";
         R.DrawRectangle(16, R.GetScreenHeight()-48, R.MeasureText(hints,16)+28, 34, new Color(13,19,25,220));
         R.DrawText(hints,30,R.GetScreenHeight()-39,16,Color.RayWhite);

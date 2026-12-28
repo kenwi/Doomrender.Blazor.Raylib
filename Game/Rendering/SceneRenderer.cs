@@ -229,7 +229,7 @@ internal sealed partial class SceneRenderer : IDisposable
     }
 
     public void Draw(Camera3D camera, bool lighting = false, IReadOnlyDictionary<Edge,DoorMotion>? motion = null,
-        FaceId? selected = null, Level? map = null)
+        FaceId? selected = null, Level? map = null, int? sprite = null)
     {
         lighting = lighting && sectorLighting.EnsureLoaded(materials[0].Shader);
         SetColors(lighting);
@@ -238,36 +238,99 @@ internal sealed partial class SceneRenderer : IDisposable
             new Color(57,93,133,255),new Color(255,192,133,255));
         R.BeginMode3D(camera);
         DrawBatches(lighting, masked: false);
-        var right = Vector3.Normalize(Vector3.Cross(camera.Target-camera.Position,camera.Up));
+        SpriteBillboard.Axes(camera, out var right, out _);
         if (lighting) R.BeginShaderMode(sectorLighting.Shader);
         DrawLifts(lighting);
         doors.Draw(motion,lighting);
         bool cutout = !lighting && spriteCutout.EnsureLoaded(materials[0].Shader);
         if (cutout) R.BeginShaderMode(spriteCutout.Shader);
         DrawBatches(lighting, masked: true);
-        foreach (var (sprite,tint,lift,origin) in sprites.OrderByDescending(s =>
+        foreach (var (placed,tint,lift,origin) in sprites.OrderByDescending(s =>
             Vector3.DistanceSquared(camera.Position,At(s.Sprite.Position,s.Sprite.Elevation))))
         {
-            Texture2D texture = default;
-            Vector2 size = default, billboardOrigin = default;
-            bool wadSprite = !string.IsNullOrEmpty(sprite.Frame) &&
-                wadSprites.TryGet(sprite.Frame, out texture, out size, out billboardOrigin);
-            if (!wadSprite)
-            {
-                if ((uint)sprite.Image >= images.Length) continue;
-                texture = images[sprite.Image];
-                float side = SpriteSizes[sprite.Image];
-                size = new Vector2(side);
-                billboardOrigin = new Vector2(side/2, 0);
-            }
-            var anchor = At(sprite.Position,sprite.Elevation + ((lift?.Floor ?? origin) - origin))
-                + right*sprite.OffsetX + camera.Up*sprite.OffsetY;
-            R.DrawBillboardPro(camera,texture,new Rectangle(0,0,texture.Width,texture.Height),
-                anchor,camera.Up,size,billboardOrigin,0,lighting ? tint : Color.White);
+            if (!Resolve(camera, right, placed, lift, origin, out var texture, out var size,
+                    out var billboardOrigin, out bool flip, out _, out var anchor))
+                continue;
+            var source = flip
+                ? new Rectangle(texture.Width, 0, -texture.Width, texture.Height)
+                : new Rectangle(0, 0, texture.Width, texture.Height);
+            R.DrawBillboardPro(camera,texture,source,anchor,camera.Up,size,billboardOrigin,0,lighting ? tint : Color.White);
         }
         if (lighting || cutout) R.EndShaderMode();
         if (selected is { } face && map != null) FacePicker.Draw(map, face);
+        if (sprite is { } index) DrawSprite(camera, right, index);
         R.EndMode3D();
+    }
+
+    public int PickSprite(Level map, Camera3D camera, Ray ray, out float distance)
+    {
+        distance = float.PositiveInfinity;
+        if (sprites.Length != map.Sprites.Count) return -1;
+        SpriteBillboard.Axes(camera, out var right, out var up);
+        int best = -1;
+        for (int i = 0; i < sprites.Length; i++)
+        {
+            var (placed, _, lift, origin) = sprites[i];
+            if (!Resolve(camera, right, placed, lift, origin, out _, out var size, out var billboardOrigin,
+                    out bool flip, out string? lump, out var anchor))
+                continue;
+            if (!SpriteBillboard.Hit(ray, anchor, right, up, size, billboardOrigin, out float hit, out float u, out float v) ||
+                hit >= distance)
+                continue;
+            if (lump != null && !wadSprites.Opaque(lump, flip, u, v)) continue;
+            distance = hit;
+            best = i;
+        }
+        return best;
+    }
+
+    private bool Resolve(Camera3D camera, Vector3 right, Sprite sprite, Sector? lift, float floor,
+        out Texture2D texture, out Vector2 size, out Vector2 origin, out bool flip, out string? lump, out Vector3 anchor)
+    {
+        texture = default;
+        size = origin = default;
+        flip = false;
+        lump = sprite.Frame;
+        anchor = default;
+        if (!string.IsNullOrEmpty(sprite.Frame) && wadStore.EnsureLoaded() && wadStore.File != null)
+        {
+            float view = MathF.Atan2(sprite.Position.Y - camera.Position.Z, sprite.Position.X - camera.Position.X);
+            int rotation = DoomSprites.Rotation(sprite.Angle, view);
+            if (DoomSprites.TryRotation(wadStore.File, sprite.Frame, rotation, out string resolved, out flip))
+                lump = resolved;
+        }
+        bool wadSprite = !string.IsNullOrEmpty(lump) &&
+            wadSprites.TryGet(lump, flip, out texture, out size, out origin);
+        if (!wadSprite)
+        {
+            lump = null;
+            if ((uint)sprite.Image >= images.Length) return false;
+            texture = images[sprite.Image];
+            float side = SpriteSizes[sprite.Image];
+            size = new Vector2(side);
+            origin = new Vector2(side/2, 0);
+        }
+        anchor = At(sprite.Position, sprite.Elevation + ((lift?.Floor ?? floor) - floor))
+            + right * sprite.OffsetX + camera.Up * sprite.OffsetY;
+        return true;
+    }
+
+    private void DrawSprite(Camera3D camera, Vector3 right, int index)
+    {
+        if ((uint)index >= (uint)sprites.Length) return;
+        var (placed, _, lift, origin) = sprites[index];
+        if (!Resolve(camera, right, placed, lift, origin, out _, out var size, out var billboardOrigin,
+                out _, out _, out var anchor))
+            return;
+        SpriteBillboard.Axes(camera, out _, out var up);
+        SpriteBillboard.Corners(anchor, right, up, size, billboardOrigin,
+            out var bl, out var br, out var tl, out var tr);
+        var color = new Color(255, 183, 78, 255);
+        void Line(Vector3 a, Vector3 b) => R.DrawCylinderEx(a, b, 0.03f, 0.03f, 6, color);
+        Line(bl, br);
+        Line(br, tr);
+        Line(tr, tl);
+        Line(tl, bl);
     }
 
     private void DrawBatches(bool lighting, bool masked)

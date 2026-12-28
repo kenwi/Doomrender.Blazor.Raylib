@@ -6,13 +6,16 @@ namespace Doomrender;
 
 public sealed partial class Editor
 {
+    public int? SelectedSprite { get; private set; }
     public Rectangle FaceOverlay => new(Width - Panel, 0, Panel, Height);
-    public bool OverFaceOverlay => Face != null && R.CheckCollisionPointRec(R.GetMousePosition(), FaceOverlay);
+    public bool OverFaceOverlay => (Face != null || SelectedSprite != null) &&
+        R.CheckCollisionPointRec(R.GetMousePosition(), FaceOverlay);
 
     public void SelectFace(FaceId? face)
     {
         if (face is { } id && !id.Matches(Map)) face = null;
         Face = face;
+        SelectedSprite = null;
         liftPanel = false;
         if (face is not { } selectedFace)
         {
@@ -24,11 +27,49 @@ public sealed partial class Editor
             : new(Kind.Sector, selectedFace.Sector);
     }
 
-    public void ClearFace() => SelectFace(null);
+    public void SelectSprite(int? index)
+    {
+        if (index is { } id && (uint)id >= (uint)Map.Sprites.Count) index = null;
+        SelectedSprite = index;
+        Face = null;
+        liftPanel = false;
+        selected = index is { } sprite ? new(Kind.Sprite, sprite) : default;
+    }
+
+    public void ClearFace()
+    {
+        SelectFace(null);
+        SelectedSprite = null;
+    }
 
     internal void SyncFace()
     {
         if (Face is { } face && !face.Matches(Map)) Face = null;
+        if (SelectedSprite is { } sprite && (uint)sprite >= (uint)Map.Sprites.Count)
+            SelectedSprite = null;
+    }
+
+    private string[] SpriteAnimations(Sprite sprite) => SpriteFrames.For(sprite.Frame);
+
+    private string AnimationLabel(Sprite sprite)
+    {
+        var frames = SpriteAnimations(sprite);
+        if (frames.Length == 0) return sprite.Frame ?? "";
+        string key = DoomSprites.Key(sprite.Frame!);
+        int index = Array.IndexOf(frames, key);
+        if (index < 0) index = 0;
+        return $"{index}  {frames[index]}";
+    }
+
+    private void CycleAnimation(Sprite sprite, int delta)
+    {
+        var frames = SpriteAnimations(sprite);
+        if (frames.Length == 0) return;
+        string key = DoomSprites.Key(sprite.Frame!);
+        int index = Array.IndexOf(frames, key);
+        if (index < 0) index = 0;
+        int next = (index + delta + frames.Length) % frames.Length;
+        Edit(() => sprite.Frame = frames[next]);
     }
 
     private Sector FaceSector => Map.Sectors[Face!.Value.Sector];
@@ -117,7 +158,8 @@ public sealed partial class Editor
             SyncFace();
             return;
         }
-        if (Face != null && OverFaceOverlay && R.IsMouseButtonPressed(MouseButton.Left))
-            FaceInterface(false, fly: true);
+        if (!OverFaceOverlay || !R.IsMouseButtonPressed(MouseButton.Left)) return;
+        if (Face != null) FaceInterface(false, fly: true);
+        else if (SelectedSprite != null) SpriteInterface(false, fly: true);
     }
 }
