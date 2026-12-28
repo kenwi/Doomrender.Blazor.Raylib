@@ -78,6 +78,8 @@ public sealed record Sector
     public List<WallFace>? WallFaces { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LiftSettings? Lift { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DoorSettings? Door { get; set; }
     [JsonIgnore] public IEnumerable<Edge> Edges =>
         Loop.Select((a,i) => new Edge(a, Loop[(i+1)%Loop.Count]));
 }
@@ -108,6 +110,9 @@ public sealed class WallFace
 }
 
 public sealed record LiftSettings(float Travel, float? ReturnDelay = null);
+
+// Ceiling rises to OpenCeiling. Group keeps split pieces of one Doom door together.
+public sealed record DoorSettings(float OpenCeiling, int Group = 0, bool StayOpen = false, bool Blazing = false);
 
 public sealed record Window(int A, int B, float Sill, float Lintel)
 {

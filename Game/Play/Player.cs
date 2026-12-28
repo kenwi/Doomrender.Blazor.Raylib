@@ -36,7 +36,7 @@ public sealed class Player
 
     public bool Spawn(Level map)
     {
-        PlayMap = map.Sectors.Any(s => s.Lift != null) ? map.Copy() : map;
+        PlayMap = map.Sectors.Any(s => s.Lift != null || s.Door != null) ? map.Copy() : map;
         eye = map.Spawn != null ? DoomMap.Eye : DefaultEye;
         space = new WalkSpace(PlayMap);
         if (!space.Start(out position, out feet, out yaw))
@@ -66,7 +66,8 @@ public sealed class Player
         yaw += look.X;
         pitch = Math.Clamp(pitch - look.Y, -1.52f, 1.52f);
         Vector2 forward = new(MathF.Cos(yaw), MathF.Sin(yaw));
-        if (use && !DoorMotion.Use(space.Doors.Values, position, forward) && grounded)
+        if (use && !DoorMotion.Use(space.Doors.Values, position, forward) &&
+            !space.UseCeilingDoor(position, forward) && grounded)
             space.UseLift();
         // Independent forward and lateral thrust preserves the classic diagonal speed boost.
         var right = new Vector2(-forward.Y, forward.X);
@@ -85,6 +86,7 @@ public sealed class Player
         for (int i = 0; i < steps; i++)
         {
             foreach (var door in space.Doors.Values) door.Advance(position,h);
+            space.AdvanceDoors(position, h);
             float ride = space.AdvanceLifts(h);
             if (grounded) feet += ride;
             if (grounded)

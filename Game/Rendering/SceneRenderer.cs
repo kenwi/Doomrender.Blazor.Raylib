@@ -77,6 +77,7 @@ internal sealed partial class SceneRenderer : IDisposable
         {
             var tint = SectorLighting.Tint(s.Light);
             var floor = s.Lift == null ? Group(s.FloorTexture, s.FloorMaterial, true) : new List<Vertex>();
+            var ceiling = s.Door == null ? null : new List<Vertex>();
             var floorShift = new Vector2(s.FloorOffsetX,s.FloorOffsetY);
             var ceilingShift = new Vector2(s.CeilingOffsetX,s.CeilingOffsetY);
             Vertex Floor(Vector2 p) => new(At(p,s.Floor), FlatUv(p, floorShift, s.FloorTexture),
@@ -86,17 +87,20 @@ internal sealed partial class SceneRenderer : IDisposable
             foreach (var (a,b,c) in Geometry.Triangles(map,s))
             {
                 floor.AddRange([Floor(a),Floor(c),Floor(b)]);
-                if (!s.Sky) Group(s.CeilingTexture, s.CeilingMaterial, true).AddRange([Ceiling(a),Ceiling(b),Ceiling(c)]);
+                if (!s.Sky && s.Door == null) Group(s.CeilingTexture, s.CeilingMaterial, true).AddRange([Ceiling(a),Ceiling(b),Ceiling(c)]);
+                else if (!s.Sky) ceiling!.AddRange([Ceiling(a),Ceiling(b),Ceiling(c)]);
             }
 
             if (s.Lift != null) liftFloors.Add((s,floor));
+            if (s.Door != null && !s.Sky) doorCeilings.Add((s,ceiling!));
         }
         foreach (var geometry in WallSides.All(map))
         {
             var paint = Faces.WallPaint(geometry.Room, geometry.Edge);
             var side = new WallSide(map, geometry.A, geometry.B, geometry.Room, geometry.Neighbor,
                 geometry.Window, geometry.Frame, paint);
-            if (geometry.Room.Lift != null || geometry.Neighbor?.Lift != null) liftWalls.Add(side);
+            if (geometry.Room.Lift != null || geometry.Neighbor?.Lift != null ||
+                geometry.Room.Door != null || geometry.Neighbor?.Door != null) liftWalls.Add(side);
             else side.Emit(this, (texture, material) => Group(texture, material, false));
         }
         foreach (var group in groups.Values)
@@ -290,6 +294,7 @@ internal sealed partial class SceneRenderer : IDisposable
         foreach (var batch in batches) R.UnloadMesh(batch.Mesh);
         batches.Clear();
         liftFloors.Clear();
+        doorCeilings.Clear();
         liftWalls.Clear();
         litColors = false;
     }

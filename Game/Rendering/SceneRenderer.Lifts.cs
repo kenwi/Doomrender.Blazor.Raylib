@@ -6,15 +6,18 @@ internal sealed partial class SceneRenderer
 {
     private readonly uint[] surfaceIds = new uint[Palette.Materials.Length];
     private readonly List<(Sector Room, List<Vertex> Floor)> liftFloors = [];
+    private readonly List<(Sector Room, List<Vertex> Ceiling)> doorCeilings = [];
     private readonly List<WallSide> liftWalls = [];
     private readonly List<Vertex> wallBuffer = [];
 
     // Only the platform and the walls touching it change during a trip.
     private void DrawLifts(bool lighting)
     {
-        if (liftFloors.Count == 0 && liftWalls.Count == 0) return;
+        if (liftFloors.Count == 0 && doorCeilings.Count == 0 && liftWalls.Count == 0) return;
         foreach (var (room, floor) in liftFloors)
             DrawSurface(floor, room.FloorTexture, true, room.FloorMaterial, room.Floor);
+        foreach (var (room, ceiling) in doorCeilings)
+            DrawSurface(ceiling, room.CeilingTexture, true, room.CeilingMaterial, room.Ceiling);
         foreach (var side in liftWalls)
         {
             foreach (var span in WallSpans.For(side.Room, side.Neighbor, side.Window))

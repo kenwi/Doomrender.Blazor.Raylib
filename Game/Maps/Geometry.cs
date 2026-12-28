@@ -106,6 +106,12 @@ public static class Geometry
                 Require(s.Ceiling - HighestFloor(s) >= 1.8f, "Raise the ceiling for lift clearance");
                 Require(lift.ReturnDelay is null or >= 0 and <= 3600, "Invalid lift return delay");
             }
+            if (s.Door is { } door)
+            {
+                Require(Bounded(door.OpenCeiling) && door.OpenCeiling > s.Floor, "Invalid door height");
+                Require(door.OpenCeiling - s.Floor >= 1.8f, "Door needs standing clearance");
+                Require(door.Group >= 0, "Invalid door group");
+            }
             Require(s.Light is >= 0 and <= 255, "Light must be between 0 and 255");
             Require((uint)s.WallMaterial < Palette.Materials.Length &&
                 (uint)s.FloorMaterial < Palette.Materials.Length &&

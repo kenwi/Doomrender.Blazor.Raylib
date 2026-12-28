@@ -11,6 +11,7 @@ internal sealed class WalkSpace
     public Dictionary<Edge,DoorMotion> Doors { get; }
     private readonly Level map;
     private readonly Dictionary<int,LiftMotion> lifts = [];
+    private readonly List<CeilingDoor> ceilingDoors = [];
     private readonly List<int> supportingRooms = [];
     private readonly Side[][] sides;
     private readonly int[] touched;
@@ -24,6 +25,8 @@ internal sealed class WalkSpace
             if (map.Sectors[i].Lift is { } settings)
                 lifts.Add(i,new LiftMotion(map.Sectors[i],settings));
         Doors = map.Doors.ToDictionary(d => d.Edge, d => new DoorMotion(map,d));
+        foreach (var group in map.Sectors.Where(s => s.Door != null).GroupBy(s => s.Door!.Group))
+            ceilingDoors.Add(new CeilingDoor(map, [.. group], group.First().Door!));
         touched = new int[map.Sectors.Count];
         var owners = new Dictionary<Edge, (int First, int Second)>();
         var frames = map.Windows.ToDictionary(w => w.Edge, w => WindowFrame.Resolve(map,w));
@@ -49,6 +52,31 @@ internal sealed class WalkSpace
     {
         if (lifts.TryGetValue(room,out var lift) && map.Sectors[room].Floor == support)
             lift.Activate();
+    }
+
+    public bool UseCeilingDoor(Vector2 position, Vector2 forward)
+    {
+        CeilingDoor? nearest = null;
+        float reach = .8f;
+        foreach (var door in ceilingDoors)
+        {
+            if (door.Contains(position))
+            {
+                nearest = door;
+                break;
+            }
+            if (!door.TryReach(position, forward, reach, out float distance)) continue;
+            nearest = door;
+            reach = distance;
+        }
+        if (nearest == null) return false;
+        nearest.Activate();
+        return true;
+    }
+
+    public void AdvanceDoors(Vector2 position, float dt)
+    {
+        foreach (var door in ceilingDoors) door.Advance(position, dt);
     }
 
     private void RememberSupport(int count)

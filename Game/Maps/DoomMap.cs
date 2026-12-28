@@ -62,7 +62,9 @@ public static class DoomMap
         for (int s = 0; s < raw.Sectors.Count; s++)
             if (!used.Contains(s)) skipped.Add(s);
 
-        var map = BuildLevel(verts, raw, loops, notes, segs, remap);
+        var doors = FindDoors(raw);
+        var map = BuildLevel(verts, raw, loops, notes, segs, remap, doors);
+        notes.Doors = doors.Count;
         PlaceThings(map, raw, wad);
         Geometry.Validate(map);
         notes.Skipped = skipped.Count;
@@ -86,14 +88,15 @@ public static class DoomMap
             Summary = $"{mapName}: {notes.Built} sectors from {notes.Source}" +
                 (notes.Skipped > 0 ? $", skipped {notes.Skipped}" : "") +
                 (notes.HoleFaces > 0 ? $", split {notes.HoleFaces} holed faces" : "") +
-                (notes.Closed > 0 ? $", opened {notes.Closed} closed sectors" : "")
+                (notes.Closed > 0 ? $", opened {notes.Closed} closed sectors" : "") +
+                (notes.Doors > 0 ? $", {notes.Doors} doors" : "")
         };
     }
 
     private sealed class ConvertNotes
     {
         public int Splits, Faces, HoleFaces, FailedFaces, Skipped, Built, Source;
-        public int Things, LinedefSpecials, SectorSpecials, Closed;
+        public int Things, LinedefSpecials, SectorSpecials, Closed, Doors;
     }
 
     private sealed class RawMap
@@ -106,8 +109,9 @@ public static class DoomMap
     }
 
     private readonly record struct RawSide(int Sector, string Upper, string Lower, string Middle, int XOff, int YOff);
-    private readonly record struct RawLine(int A, int B, int Front, int Back, int Special, int Flags);
-    private readonly record struct RawSector(int Floor, int Ceiling, string FloorFlat, string CeilingFlat, int Light, int Special);
+    private readonly record struct RawLine(int A, int B, int Front, int Back, int Special, int Flags, int Tag);
+    private readonly record struct RawSector(int Floor, int Ceiling, string FloorFlat, string CeilingFlat, int Light, int Special, int Tag);
+    private readonly record struct DoorPlan(float OpenCeiling, bool StayOpen, bool Blazing);
     private readonly record struct RawThing(int X, int Y, int Angle, int Type, int Flags);
     private readonly record struct Segment(int A, int B, int Front, int Back, int Line);
     private readonly record struct HalfEdge(int A, int B, int Right, int Left, int Line);
@@ -161,7 +165,8 @@ public static class DoomMap
                 Name(sectors.AsSpan(i + 4, 8)),
                 Name(sectors.AsSpan(i + 12, 8)),
                 Math.Clamp((int)BitConverter.ToUInt16(sectors, i + 20), 0, 255),
-                BitConverter.ToUInt16(sectors, i + 22)));
+                BitConverter.ToUInt16(sectors, i + 22),
+                BitConverter.ToInt16(sectors, i + 24)));
 
         var lines = Lump("LINEDEFS");
         if (lines.Length % 14 != 0) throw new InvalidDataException("LINEDEFS size");
@@ -174,7 +179,8 @@ public static class DoomMap
                 BitConverter.ToUInt16(lines, i + 2),
                 front, back,
                 BitConverter.ToUInt16(lines, i + 6),
-                BitConverter.ToUInt16(lines, i + 4)));
+                BitConverter.ToUInt16(lines, i + 4),
+                BitConverter.ToUInt16(lines, i + 8)));
         }
         var things = Lump("THINGS");
         if (things.Length % 10 != 0) throw new InvalidDataException("THINGS size");
@@ -821,7 +827,8 @@ public static class DoomMap
     }
 
     private static Level BuildLevel(List<(int X, int Y)> verts, RawMap raw,
-        List<(int Sector, List<int> Loop)> loops, ConvertNotes notes, List<Segment> segs, int[] remap)
+        List<(int Sector, List<int> Loop)> loops, ConvertNotes notes, List<Segment> segs, int[] remap,
+        Dictionary<int, DoorPlan> doors)
     {
         var map = new Level();
         foreach (var (x, y) in verts)
@@ -835,7 +842,13 @@ public static class DoomMap
             var src = raw.Sectors[sectorIndex];
             float floor = src.Floor * Scale;
             float ceiling = src.Ceiling * Scale;
-            if (ceiling <= floor) ceiling = floor + Scale;
+            DoorSettings? door = null;
+            if (doors.TryGetValue(sectorIndex, out var plan))
+            {
+                ceiling = floor + Scale;
+                door = new DoorSettings(plan.OpenCeiling, sectorIndex, plan.StayOpen, plan.Blazing);
+            }
+            else if (ceiling <= floor) ceiling = floor + Scale;
             string wall = DominantWall(raw, sectorIndex);
             var sector = new Sector
             {
@@ -849,7 +862,8 @@ public static class DoomMap
                 CeilingMaterial = Material(src.CeilingFlat == "F_SKY1" ? src.FloorFlat : src.CeilingFlat),
                 WallTexture = TextureName(wall),
                 FloorTexture = TextureName(src.FloorFlat),
-                CeilingTexture = src.CeilingFlat == "F_SKY1" ? null : TextureName(src.CeilingFlat)
+                CeilingTexture = src.CeilingFlat == "F_SKY1" ? null : TextureName(src.CeilingFlat),
+                Door = door
             };
             var faces = new List<WallFace>();
             for (int i = 0; i < loop.Count; i++)
@@ -918,6 +932,75 @@ public static class DoomMap
             });
         }
     }
+
+    // Manual doors use the back sector. Tagged door lines move every sector with that tag.
+    private static readonly HashSet<int> ManualDoors = [1, 26, 27, 28, 31, 32, 33, 34, 117, 118];
+    private static readonly HashSet<int> TaggedDoors =
+    [
+        1, 2, 3, 4, 16, 26, 27, 28, 31, 32, 33, 34, 46, 61, 63, 75, 76, 86, 90,
+        105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118
+    ];
+    private static readonly HashSet<int> StayOpenDoors = [2, 31, 32, 33, 34, 46, 61, 86, 106, 109, 114, 118];
+    private static readonly HashSet<int> BlazingDoors =
+        [105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118];
+
+    private static Dictionary<int, DoorPlan> FindDoors(RawMap raw)
+    {
+        var tagged = new Dictionary<int, List<int>>();
+        for (int i = 0; i < raw.Sectors.Count; i++)
+        {
+            int tag = raw.Sectors[i].Tag;
+            if (tag == 0) continue;
+            if (!tagged.TryGetValue(tag, out var list)) tagged[tag] = list = [];
+            list.Add(i);
+        }
+
+        var found = new Dictionary<int, DoorPlan>();
+        foreach (var line in raw.Lines)
+        {
+            if (line.Tag == 0 && ManualDoors.Contains(line.Special))
+            {
+                int side = line.Back >= 0 ? line.Back : line.Front;
+                if ((uint)side < raw.Sides.Count) Mark(raw.Sides[side].Sector, line.Special);
+            }
+            else if (line.Tag != 0 && TaggedDoors.Contains(line.Special) &&
+                     tagged.TryGetValue(line.Tag, out var sectors))
+            {
+                foreach (int sector in sectors) Mark(sector, line.Special);
+            }
+        }
+        return found;
+
+        void Mark(int sector, int special)
+        {
+            if ((uint)sector >= raw.Sectors.Count || found.ContainsKey(sector)) return;
+            if (!TryOpenCeiling(raw, sector, out float open)) return;
+            found[sector] = new DoorPlan(open, StayOpenDoors.Contains(special), BlazingDoors.Contains(special));
+        }
+    }
+
+    private static bool TryOpenCeiling(RawMap raw, int sector, out float open)
+    {
+        open = 0;
+        int floor = raw.Sectors[sector].Floor;
+        int lowest = int.MaxValue;
+        foreach (var line in raw.Lines)
+        {
+            int front = SideSector(raw, line.Front);
+            int back = SideSector(raw, line.Back);
+            int other = front == sector ? back : back == sector ? front : -1;
+            if (other < 0 || raw.Sectors[other].CeilingFlat == "F_SKY1") continue;
+            lowest = Math.Min(lowest, raw.Sectors[other].Ceiling);
+        }
+        int raised = lowest == int.MaxValue ? floor + 128 : lowest - 4;
+        if (raised < floor + 58 && lowest != int.MaxValue) raised = lowest;
+        if (raised < floor + 58) return false;
+        open = raised * Scale;
+        return true;
+    }
+
+    private static int SideSector(RawMap raw, int side) =>
+        (uint)side < raw.Sides.Count ? raw.Sides[side].Sector : -1;
 
     private static string DominantWall(RawMap raw, int sector)
     {
