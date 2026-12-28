@@ -22,6 +22,8 @@ internal static class Speaker
     private static GCHandle musicPin;
     private static byte[]? musicBytes;
     public static bool MusicOn { get; private set; }
+    public static string Track { get; private set; } = "";
+    private static string[] playlist = [];
 
     public static void Engage()
     {
@@ -50,6 +52,7 @@ internal static class Speaker
             Feed();
             Feed();
             streamOn = MusicOn = true;
+            Track = lump;
             return;
         }
         var wav = SongWav(score);
@@ -72,6 +75,18 @@ internal static class Speaker
         R.SetMusicVolume(music, 0.45f);
         R.PlayMusicStream(music);
         musicLoaded = MusicOn = true;
+        Track = lump;
+    }
+
+    public static void StepTrack(int delta)
+    {
+        Engage();
+        if (wad == null || wadBytes == null || delta == 0) return;
+        if (playlist.Length == 0) playlist = DoomSong.Playlist(wad, wadBytes);
+        if (playlist.Length == 0) return;
+        int index = Array.IndexOf(playlist, Track);
+        index = index < 0 ? 0 : (index + delta % playlist.Length + playlist.Length) % playlist.Length;
+        StartMusic(playlist[index]);
     }
 
     public static void ToggleMusic()
@@ -210,6 +225,7 @@ internal static class Speaker
             streamOn = false;
             fm = null;
             MusicOn = false;
+            Track = "";
         }
         if (!musicLoaded) return;
         R.StopMusicStream(music);
@@ -217,6 +233,7 @@ internal static class Speaker
         if (musicPin.IsAllocated) musicPin.Free();
         musicBytes = null;
         musicLoaded = MusicOn = false;
+        Track = "";
     }
 
     private static ReadOnlySpan<byte> Instruments()

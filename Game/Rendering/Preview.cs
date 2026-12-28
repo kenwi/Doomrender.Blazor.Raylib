@@ -179,8 +179,9 @@ public sealed class Preview : IDisposable
         {
             R.DrawText($"Health  {player.Health}", 24, 24, 24, player.Dead ? Color.Red : Color.RayWhite);
             R.DrawText($"Awake  {player.Awake}    Alive  {player.Alive}", 24, 54, 20, Color.RayWhite);
-            R.DrawText(player.Music ? "Music on" : "Music off", 24, 80, 20, Color.LightGray);
-            R.DrawText("F or click pistol    G rocket    M music    Home restart", 24, 108, 18, Color.LightGray);
+            string song = player.Track.Length > 0 ? player.Track : "no song";
+            R.DrawText((player.Music ? "Music on" : "Music off") + "    " + song, 24, 80, 20, Color.LightGray);
+            R.DrawText("F or click pistol    G rocket    M music    , and . songs    Home restart", 24, 108, 18, Color.LightGray);
             return;
         }
         int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;

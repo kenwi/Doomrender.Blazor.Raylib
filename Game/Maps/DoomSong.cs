@@ -14,6 +14,36 @@ public static class DoomSong
         "D_ADRIAN", "D_MESSG2", "D_ROMER2", "D_TENSE", "D_SHAWN3", "D_OPENIN", "D_EVIL", "D_ULTIMA"
     ];
 
+    private static readonly string[] Extras = ["D_DM2TTL", "D_DM2INT", "D_READ_M"];
+
+    // Map songs first, then the title, intermission, and read-this tracks.
+    // Later maps reuse earlier songs under a new lump name. Those copies are skipped.
+    public static string[] Playlist(WadFile wad, byte[] bytes)
+    {
+        var names = new List<string>();
+        var seen = new List<WadLump>();
+        void Consider(string name)
+        {
+            WadLump? found = null;
+            foreach (var lump in wad.Lumps)
+                if (lump.Name == name && lump.Size > 16) { found = lump; break; }
+            if (found == null) return;
+            foreach (var prior in seen)
+            {
+                if (prior.Size != found.Value.Size) continue;
+                if (bytes.AsSpan(prior.Position, prior.Size).SequenceEqual(bytes.AsSpan(found.Value.Position, found.Value.Size)))
+                    return;
+            }
+            seen.Add(found.Value);
+            names.Add(name);
+        }
+        foreach (var name in Doom2) Consider(name);
+        foreach (var name in Extras) Consider(name);
+        foreach (var lump in wad.Lumps)
+            if (lump.Name.StartsWith("D_", StringComparison.Ordinal)) Consider(lump.Name);
+        return [.. names];
+    }
+
     public static string? ForMap(string name)
     {
         if (name.Length == 5 && name.StartsWith("MAP", StringComparison.Ordinal) &&

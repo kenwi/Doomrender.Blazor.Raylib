@@ -22,6 +22,7 @@ public sealed class Player
     public int Awake => cast?.Awake ?? 0;
     public int Alive => cast?.Alive ?? 0;
     public bool Music => Speaker.MusicOn;
+    public string Track => Speaker.Track;
     internal IReadOnlyDictionary<Edge,DoorMotion>? Doors => space?.Doors;
     private Vector2 position, velocity;
     private float feet, verticalSpeed, yaw, pitch;
@@ -67,6 +68,8 @@ public sealed class Player
         Vector2 move = new(Key(KeyboardKey.W) - Key(KeyboardKey.S), Key(KeyboardKey.D) - Key(KeyboardKey.A));
         Vector2 turn = new(Key(KeyboardKey.Right) - Key(KeyboardKey.Left), Key(KeyboardKey.Down) - Key(KeyboardKey.Up));
         if (R.IsKeyPressed(KeyboardKey.M)) Speaker.ToggleMusic();
+        if (R.IsKeyPressed(KeyboardKey.Comma)) Speaker.StepTrack(-1);
+        if (R.IsKeyPressed(KeyboardKey.Period)) Speaker.StepTrack(1);
         Advance(dt, move, Key(KeyboardKey.LeftShift) + Key(KeyboardKey.RightShift) > 0,
             mouseDelta * .0025f + turn * (dt * 1.8f), R.IsKeyPressed(KeyboardKey.Space),
             R.IsMouseButtonPressed(MouseButton.Left) || R.IsKeyPressed(KeyboardKey.F),

@@ -158,6 +158,9 @@ public static class WorldChecks
         Check(music.Length == 22050 * 4 && voiced > 40, "MAP01 music plays through the Sound Blaster instruments");
         var map = DoomMap.Convert(wadBytes, "MAP01");
         Check(map.Map.Music == "D_RUNNIN", "MAP01 selects its music lump");
+        var songs = DoomSong.Playlist(wad, wadBytes);
+        Check(songs.Length > 8 && songs[0] == "D_RUNNIN" && !songs.Contains("D_RUNNI2") && songs.Contains("D_DM2TTL"),
+            "Song list skips duplicate music lumps");
         Check(map.Map.SoundStops is { Count: > 0 }, "MAP01 keeps sound-block lines");
         int imps = map.Map.Sprites.Count(s => s.Family == "TROO");
         int ambush = map.Map.Sprites.Count(s => s.Ambush);
