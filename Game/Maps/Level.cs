@@ -161,6 +161,9 @@ public sealed record Sprite
     // Projectiles keep their own height instead of sticking to the floor.
     [JsonIgnore]
     public bool Loose { get; set; }
+    // Wall, floor, or ceiling normal for a rocket blast. Zero keeps a camera-facing sprite.
+    [JsonIgnore]
+    public Vector3 BlastNormal { get; set; }
 }
 
 public sealed class SpawnPoint

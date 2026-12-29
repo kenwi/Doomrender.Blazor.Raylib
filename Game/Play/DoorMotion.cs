@@ -36,6 +36,12 @@ internal sealed class DoorMotion(Level map, Door door)
         return true;
     }
 
+    public void HoldNear(Vector2 position)
+    {
+        if (Open == 1 && ToPanel(position).LengthSquared() <= .5f * .5f)
+            hold = Math.Max(hold, .5f);
+    }
+
     public void Advance(Vector2 position, float dt)
     {
         if (Open == 0 && hold <= 0) return;

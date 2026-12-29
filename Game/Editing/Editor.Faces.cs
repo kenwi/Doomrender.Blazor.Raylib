@@ -206,6 +206,56 @@ public sealed partial class Editor
         _ => Faces.WallPaint(FaceSector, Face.Value.Edge).OffsetY
     };
 
+    private string? FaceTextureName => Face!.Value.Kind switch
+    {
+        FaceKind.Floor => FaceSector.FloorTexture,
+        FaceKind.Ceiling => FaceSector.CeilingTexture,
+        _ => Faces.WallPaint(FaceSector, Face.Value.Edge).Middle ?? FaceSector.WallTexture
+    };
+
+    private string[] FaceTextures =>
+        Face!.Value.Kind == FaceKind.Wall ? WadCatalog.Walls : WadCatalog.Flats;
+
+    private static string StepName(string[] options, string? current, int delta)
+    {
+        int index = Array.FindIndex(options, name => name.Equals(current, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) index = delta < 0 ? options.Length - 1 : 0;
+        else index = (index + delta + options.Length) % options.Length;
+        return options[index];
+    }
+
+    private void SetFaceTexture(string name) => Edit(() =>
+    {
+        var face = Face!.Value;
+        var sector = Map.Sectors[face.Sector];
+        switch (face.Kind)
+        {
+            case FaceKind.Floor:
+                sector.FloorTexture = name;
+                break;
+            case FaceKind.Ceiling:
+                sector.CeilingTexture = name;
+                break;
+            default:
+                var wall = Faces.EnsureWall(sector, face.Edge);
+                wall.Upper = wall.Middle = wall.Lower = name;
+                break;
+        }
+    });
+
+    private void SetSpriteFamily(Sprite sprite, int delta)
+    {
+        var names = WadCatalog.Sprites;
+        if (names.Length == 0 || ActiveWad.File == null) return;
+        string family = StepName(names, sprite.Family, delta);
+        string? frame = DoomSprites.FindFrame(ActiveWad.File, family);
+        Edit(() =>
+        {
+            sprite.Family = family;
+            sprite.Frame = frame;
+        });
+    }
+
     private void SetFaceMaterial(int material) => Edit(() =>
     {
         var face = Face!.Value;

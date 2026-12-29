@@ -14,6 +14,25 @@ public sealed partial class Editor(Level level)
     public bool Quiet { get; private set; }
     public int Revision { get; private set; }
     public Level PreviewMap => dragMap ?? Map;
+    public Sprite? PlaceGhost
+    {
+        get
+        {
+            if (!Placing || !InCanvas) return null;
+            var position = Target();
+            float floor = Map.Sectors.FirstOrDefault(s => Geometry.Contains(Map, s, position))?.Floor ?? 0;
+            var sprite = new Sprite { Position = position, Image = image, Elevation = floor };
+            var families = PlaceFamilies;
+            if (families.Length > 0 && ActiveWad.File != null)
+            {
+                string family = families[Math.Clamp(PlacePick, 0, families.Length - 1)];
+                sprite.Family = family;
+                sprite.Frame = DoomSprites.FindFrame(ActiveWad.File, family);
+            }
+            else if (tool == Tool.Enemy) return null;
+            return sprite;
+        }
+    }
     public Rectangle PreviewBounds => new(CanvasWidth + Panel, Header, Width - CanvasWidth - Panel, Height - Header - Footer);
     public bool OverPreview => Split && R.CheckCollisionPointRec(mouse, PreviewBounds) &&
         !dragging && !panning && !Control;
@@ -32,7 +51,7 @@ public sealed partial class Editor(Level level)
     public int SavedRevision { get; set; }
     public bool Modified => Revision != SavedRevision || draft.Count != 0;
 
-    private enum Tool { Select, Draw, Sprite }
+    private enum Tool { Select, Draw, Sprite, Enemy }
     private enum Kind { None, Sector, Edge, Vertex, Sprite }
     private readonly record struct Hit(Kind Kind, int Id = -1, Edge Edge = default);
 
@@ -42,6 +61,21 @@ public sealed partial class Editor(Level level)
     private readonly List<Vector2> draft = [];
     private readonly List<Level> undo = [], redo = [];
     private int image;
+    private int spritePick;
+    private int enemyPick;
+    private bool Placing => tool is Tool.Sprite or Tool.Enemy;
+    private string[] PlaceFamilies => tool == Tool.Enemy
+        ? [.. WadCatalog.Sprites.Where(family => DoomActors.TryGet(family, out _))]
+        : WadCatalog.Sprites;
+    private int PlacePick
+    {
+        get => tool == Tool.Enemy ? enemyPick : spritePick;
+        set
+        {
+            if (tool == Tool.Enemy) enemyPick = value;
+            else spritePick = value;
+        }
+    }
     private bool grid = true, fit = true, panning, dragging;
     private bool snapInsertions = true;
     private bool SnapInsertion => snapInsertions && grid && !Shift;
@@ -337,6 +371,7 @@ public sealed partial class Editor(Level level)
         if (Key(KeyboardKey.V)) ChangeTool(Tool.Select);
         if (Key(KeyboardKey.D)) ChangeTool(Tool.Draw);
         if (Key(KeyboardKey.B)) ChangeTool(Tool.Sprite);
+        if (Key(KeyboardKey.N)) ChangeTool(Tool.Enemy);
         if (Key(KeyboardKey.Backspace) && draft.Count > 0) draft.RemoveAt(draft.Count - 1);
         if (Key(KeyboardKey.Enter) && tool == Tool.Draw) { ClosePolygon(); return; }
         if (Key(KeyboardKey.Delete)) { DeleteSelection(); return; }
@@ -352,9 +387,19 @@ public sealed partial class Editor(Level level)
                 DrawPoint(Target());
                 break;
             case Tool.Sprite:
+            case Tool.Enemy:
                 var position = Target();
                 float floor = Map.Sectors.FirstOrDefault(s => Geometry.Contains(Map,s,position))?.Floor ?? 0;
-                if (Edit(() => Map.Sprites.Add(new Sprite { Position = position, Image = image, Elevation = floor })))
+                var placed = new Sprite { Position = position, Image = image, Elevation = floor };
+                var families = PlaceFamilies;
+                if (families.Length > 0 && ActiveWad.File != null)
+                {
+                    string family = families[Math.Clamp(PlacePick, 0, families.Length - 1)];
+                    placed.Family = family;
+                    placed.Frame = DoomSprites.FindFrame(ActiveWad.File, family);
+                }
+                else if (tool == Tool.Enemy) break;
+                if (Edit(() => Map.Sprites.Add(placed)))
                 {
                     ChangeTool(Tool.Select);
                     selected = new(Kind.Sprite, Map.Sprites.Count - 1);

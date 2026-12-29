@@ -9,8 +9,17 @@ internal sealed class WadSprites : IDisposable
     private readonly record struct Frame(Texture2D Texture, int Width, int Height, int Left, int Top, int Overhang, byte[] Rgba);
     private readonly WadStore store;
     private readonly Dictionary<string, Frame> frames = new(StringComparer.Ordinal);
+    private int generation = -1;
 
     public WadSprites(WadStore store) => this.store = store;
+
+    private void Sync()
+    {
+        if (!store.EnsureLoaded() || generation == store.Generation) return;
+        foreach (var frame in frames.Values) R.UnloadTexture(frame.Texture);
+        frames.Clear();
+        generation = store.Generation;
+    }
 
     public bool TryGet(string name, out Texture2D texture, out Vector2 size, out Vector2 origin) =>
         TryGet(name, false, out texture, out size, out origin);
@@ -19,7 +28,8 @@ internal sealed class WadSprites : IDisposable
     {
         texture = default;
         size = origin = default;
-        if (!store.EnsureLoaded() || store.File == null || store.Bytes == null || store.Palette == null)
+        Sync();
+        if (store.File == null || store.Bytes == null || store.Palette == null)
             return false;
         if (!frames.TryGetValue(name, out var frame))
         {

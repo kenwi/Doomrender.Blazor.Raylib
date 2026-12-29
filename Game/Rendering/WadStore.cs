@@ -1,6 +1,3 @@
-using Raylib_cs;
-using R = Raylib_cs.Raylib;
-
 namespace Doomrender;
 
 internal sealed class WadStore
@@ -9,25 +6,23 @@ internal sealed class WadStore
     public WadFile? File { get; private set; }
     public byte[]? Palette { get; private set; }
     public Dictionary<string, TextureDef> Walls { get; } = new(StringComparer.Ordinal);
-    private bool loaded;
+    public int Generation { get; private set; } = -1;
 
     public bool EnsureLoaded()
     {
-        if (loaded) return Bytes != null && File != null && Palette != null;
-        loaded = true;
-        if (!R.FileExists("assets/DOOM2.WAD")) return false;
-        unsafe
-        {
-            int size = 0;
-            byte* data = R.LoadFileData("assets/DOOM2.WAD", ref size);
-            if (data == null || size <= 0) return false;
-            Bytes = new byte[size];
-            new ReadOnlySpan<byte>(data, size).CopyTo(Bytes);
-            R.UnloadFileData(data);
-        }
+        ActiveWad.EnsureDefault();
+        if (Generation == ActiveWad.Generation && Bytes != null && File != null && Palette != null)
+            return true;
+        Generation = ActiveWad.Generation;
+        Bytes = null;
+        File = null;
+        Palette = null;
+        Walls.Clear();
+        if (ActiveWad.Bytes == null || ActiveWad.File == null) return false;
         try
         {
-            File = WadFile.Read(Bytes);
+            Bytes = ActiveWad.Bytes;
+            File = ActiveWad.File;
             if (!DoomSprites.TryLump(File, "PLAYPAL", out var lump)) return false;
             Palette = Bytes.AsSpan(lump.Position, Math.Min(lump.Size, 768)).ToArray();
             foreach (var wall in DoomTextures.ReadWalls(File, Bytes))
@@ -39,6 +34,7 @@ internal sealed class WadStore
             Bytes = null;
             File = null;
             Palette = null;
+            Walls.Clear();
             return false;
         }
     }

@@ -2,9 +2,9 @@ using System.Numerics;
 
 namespace Doomrender;
 
-internal sealed class Encounter
+internal sealed partial class Encounter
 {
-    private enum Mood { Look, Chase, Attack, Pain, Death }
+    private enum Mood { Look, Chase, Attack, Pain, Death, Raise, Charge }
 
     private sealed class Body
     {
@@ -18,9 +18,8 @@ internal sealed class Encounter
         public float Tics;
         public bool Solid = true;
         public bool Woke;
-        public bool Fired;
-        public float Pause;
-        public float Chatter;
+        public Vector2 Charge;
+        public float Rise;
         public bool HasCycle;
         public int Reaction = 8;
         public int MoveCount;
@@ -29,7 +28,6 @@ internal sealed class Encounter
         public bool JustHit;
         public bool Blocked;
         public float Think;
-        public bool Dropped;
         public int Target = -1;
         public int Threshold;
     }
@@ -43,6 +41,17 @@ internal sealed class Encounter
         public bool Player;
         public int Owner = -1;
         public string Boom = "FIRXPL";
+        public float Rise;
+        public int? Tracer;
+        public float TurnWait;
+        public int Area = -1;
+    }
+
+    private sealed class Blast
+    {
+        public int Index;
+        public int Step;
+        public float Wait;
     }
 
     private sealed class Fade
@@ -57,13 +66,17 @@ internal sealed class Encounter
     private readonly List<Body> bodies = [];
     private readonly List<Bolt> bolts = [];
     private readonly List<Fade> fades = [];
+    private readonly List<Blast> blasts = [];
     private readonly List<(Vector2 Point, float Radius)> blockers = [];
     private int[] heard = [];
     private int heardFrom = -1;
     private float weaponWait;
     private Vector2 ear;
+    private float playerFloor;
+    private float stepTime;
     private float earYaw;
     private static WadFile? pictures;
+    private static int pictureGeneration = -1;
 
     public int Health { get; private set; } = 100;
     public bool Dead => Health <= 0;
@@ -97,16 +110,21 @@ internal sealed class Encounter
         Speaker.StartMusic(map.Music);
     }
 
-    public void Update(float dt, Vector2 player, float yaw, float feet, bool fire, bool rocket)
+    public void Update(float dt, Vector2 player, float yaw, float feet, bool fire, bool rocket,
+        float pitch = 0, float eye = 1.6f)
     {
         ear = player;
+        playerFloor = feet;
+        stepTime = Math.Max(dt, 0);
         earYaw = yaw;
         weaponWait = Math.Max(0, weaponWait - dt);
-        if (fire) Shoot(player, yaw, false);
-        if (rocket) Shoot(player, yaw, true);
+        if (fire) Shoot(player, yaw, pitch, eye, false);
+        if (rocket) Shoot(player, yaw, pitch, eye, true);
         if (dt <= 0) return;
-        foreach (var body in bodies)
+        // Summoned souls join the simulation on the following update.
+        for (int i = bodies.Count - 1; i >= 0; i--)
         {
+            var body = bodies[i];
             if (body.Mood == Mood.Death) continue;
             var sprite = map.Sprites[body.Index];
             if (body.Area < 0) body.Area = space.Find(sprite.Position);
@@ -115,16 +133,16 @@ internal sealed class Encounter
                 Wake(body, fromDamage: false);
             if (body.Mood == Mood.Chase)
                 Chase(body, player, dt, sees);
-            else if (body.Mood is Mood.Attack or Mood.Pain or Mood.Look)
+            else if (body.Mood == Mood.Charge)
+                Charge(body, dt);
+            else
                 Animate(body, dt);
-            if (body.Mood == Mood.Attack && !body.Fired &&
-                body.Step >= DoomActors.AttackFrame(sprite.Family))
-                Strike(body, player, sees);
         }
         for (int i = bolts.Count - 1; i >= 0; i--)
             if (!Fly(bolts[i], dt, player, feet)) bolts.RemoveAt(i);
-        foreach (var body in bodies)
-            if (body.Mood == Mood.Death) Animate(body, dt);
+        AdvanceBlasts(dt);
+        for (int i = bodies.Count - 1; i >= 0; i--)
+            if (bodies[i].Mood == Mood.Death) Animate(bodies[i], dt);
         for (int i = fades.Count - 1; i >= 0; i--)
         {
             fades[i].Life -= dt;
@@ -140,6 +158,10 @@ internal sealed class Encounter
             item.Hidden = true;
             Speaker.Play("ITEMUP", item.Position, player, yaw);
         }
+        foreach (var body in bodies)
+            if (body.Solid)
+                foreach (var door in space.Doors.Values)
+                    door.HoldNear(map.Sprites[body.Index].Position);
         Stick();
     }
 
@@ -182,7 +204,7 @@ internal sealed class Encounter
         if (body != null) Hurt(body, amount);
     }
 
-    private void Shoot(Vector2 player, float yaw, bool rocket)
+    private void Shoot(Vector2 player, float yaw, float pitch, float eye, bool rocket)
     {
         if (Dead || weaponWait > 0) return;
         weaponWait = rocket ? 0.9f : 0.4f;
@@ -194,7 +216,10 @@ internal sealed class Encounter
             return;
         }
         var dir = new Vector2(MathF.Cos(yaw), MathF.Sin(yaw));
-        if (!Launch(player + dir * 0.4f, dir, 20, 80 + Random.Shared.Next(80), "MISL", "BAREXP", true))
+        float reach = 0.35f;
+        var start = player + dir * (reach * MathF.Cos(pitch));
+        float height = eye + reach * MathF.Sin(pitch);
+        if (!LaunchAimed(start, height, dir, pitch, 20, 80 + Random.Shared.Next(80)))
             Hitscan(player, yaw, 80 + Random.Shared.Next(80));
     }
 
@@ -257,7 +282,7 @@ internal sealed class Encounter
         var family = map.Sprites[body.Index].Family;
         float period = DoomActors.ChaseTics(family) / 35f;
         float rate = body.Stats.Speed * DoomMap.Scale / period;
-        if (body.Dir >= 0)
+        if (body.Dir >= 0 && !body.Blocked)
         {
             var sprite = map.Sprites[body.Index];
             sprite.Angle = MathF.Atan2(Dirs[body.Dir].Y, Dirs[body.Dir].X);
@@ -266,7 +291,9 @@ internal sealed class Encounter
             FillBlockers(body, player);
             if (!space.Steer(ref position, ref elevation, ref body.Area, Dirs[body.Dir] * (rate * dt),
                     body.Stats.WorldRadius, body.Stats.WorldHeight, 24f * DoomMap.Scale))
-                body.Blocked = true;
+            {
+                if (!TryOpen(body, Dirs[body.Dir])) body.Blocked = true;
+            }
             else
             {
                 sprite.Position = position;
@@ -280,6 +307,7 @@ internal sealed class Encounter
             ChaseStep(body, player, sees);
         }
         if (body.Mood == Mood.Chase) Animate(body, dt);
+        else body.Think = 0;
     }
 
     private void ChaseStep(Body body, Vector2 player, bool sees)
@@ -298,12 +326,13 @@ internal sealed class Encounter
             return;
         }
         var sprite = map.Sprites[body.Index];
+        if (sprite.Family == "VILE" && TryRaise(body)) return;
         var aimPoint = TargetOf(body, player);
         bool seesTarget = body.Target < 0 ? sees : Sees(body, aimPoint);
         var aim = aimPoint - sprite.Position;
-        float dist = aim.Length();
+        float dist = ApproxDistance(aim);
         float melee = (44f + TargetRadius(body)) * DoomMap.Scale;
-        if (seesTarget && body.Stats.Melee && dist < melee)
+        if (seesTarget && DoomActors.MeleeState(sprite.Family) && dist < melee)
         {
             BeginAttack(body, missile: false);
             return;
@@ -340,14 +369,20 @@ internal sealed class Encounter
         var aim = TargetOf(body, ear) - map.Sprites[body.Index].Position;
         if (aim.LengthSquared() > 0.0001f)
             map.Sprites[body.Index].Angle = MathF.Atan2(aim.Y, aim.X);
-        Begin(body, "Attack");
+        Begin(body, !missile && map.Sprites[body.Index].Family == "SKEL" ? "Melee" : "Attack");
     }
+
+    private static float ApproxDistance(Vector2 delta) =>
+        Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) + .5f * Math.Min(Math.Abs(delta.X), Math.Abs(delta.Y));
 
     private bool WantsMissile(Body body, float dist)
     {
         float mapDist = dist / DoomMap.Scale - 64f;
-        if (!body.Stats.Melee) mapDist -= 128f;
-        if (mapDist > 200f) mapDist = 200f;
+        if (!DoomActors.MeleeState(map.Sprites[body.Index].Family)) mapDist -= 128f;
+        var family = map.Sprites[body.Index].Family;
+        if (family == "VILE" && mapDist > 896 || family == "SKEL" && mapDist < 196) return false;
+        if (family is "SKEL" or "CYBR" or "SPID" or "SKUL") mapDist *= .5f;
+        mapDist = Math.Min(mapDist, family == "CYBR" ? 160 : 200);
         if (mapDist <= 0f) return true;
         return Random.Shared.Next(256) >= (int)mapDist;
     }
@@ -355,11 +390,24 @@ internal sealed class Encounter
     private void NewChaseDir(Body body, Vector2 player)
     {
         var sprite = map.Sprites[body.Index];
-        var aim = TargetOf(body, player) - sprite.Position;
+        var target = TargetOf(body, player);
+        FillBlockers(body, player);
+        var waypoint = space.ChasePoint(sprite.Position, target, body.Area,
+            body.Stats.WorldRadius, body.Stats.WorldHeight);
+        var aim = waypoint - sprite.Position;
+        if (waypoint != target)
+        {
+            int best = (int)MathF.Round(-MathF.Atan2(aim.Y, aim.X) * 4 / MathF.PI) & 7;
+            if (TryDir(body, best, -1))
+            {
+                body.MoveCount = Math.Clamp((int)(aim.Length() / (body.Stats.Speed * DoomMap.Scale)) - 1, 0, 4);
+                return;
+            }
+        }
         int east = aim.X > 10f * DoomMap.Scale ? 0 : aim.X < -10f * DoomMap.Scale ? 4 : -1;
         int north = aim.Y < -10f * DoomMap.Scale ? 2 : aim.Y > 10f * DoomMap.Scale ? 6 : -1;
         int turn = body.Dir < 0 ? -1 : (body.Dir + 4) & 7;
-        int diagonal = east >= 0 && north >= 0 ? ((east == 0 ? 0 : 4) + (north == 2 ? 1 : -1) + 8) & 7 : -1;
+        int diagonal = -1;
         if (east == 0 && north == 2) diagonal = 1;
         else if (east == 0 && north == 6) diagonal = 7;
         else if (east == 4 && north == 2) diagonal = 3;
@@ -392,11 +440,16 @@ internal sealed class Encounter
         var position = sprite.Position;
         var elevation = sprite.Elevation;
         int area = body.Area;
-        FillBlockers(body, ear);
         var step = Dirs[dir] * (body.Stats.Speed * DoomMap.Scale);
         if (!space.Steer(ref position, ref elevation, ref area, step, body.Stats.WorldRadius, body.Stats.WorldHeight,
                 24f * DoomMap.Scale))
-            return false;
+        {
+            if (!TryOpen(body, Dirs[dir])) return false;
+            body.Dir = dir;
+            body.MoveCount = Random.Shared.Next(16);
+            body.Blocked = false;
+            return true;
+        }
         body.Dir = dir;
         body.MoveCount = Random.Shared.Next(16);
         body.Blocked = false;
@@ -408,9 +461,14 @@ internal sealed class Encounter
         var sprite = map.Sprites[body.Index];
         var forward = body.Dir >= 0 ? Dirs[body.Dir] : TargetOf(body, player) - sprite.Position;
         if (forward.LengthSquared() < 0.0001f) return;
-        forward = Vector2.Normalize(forward);
-        DoorMotion.Use(space.Doors.Values, sprite.Position, forward);
-        space.UseCeilingDoor(sprite.Position, forward);
+        TryOpen(body, Vector2.Normalize(forward));
+    }
+
+    private bool TryOpen(Body body, Vector2 forward)
+    {
+        var sprite = map.Sprites[body.Index];
+        return DoorMotion.Use(space.Doors.Values, sprite.Position, forward) ||
+            space.UseCeilingDoor(sprite.Position, forward);
     }
 
     private void FillBlockers(Body body, Vector2 player)
@@ -439,8 +497,7 @@ internal sealed class Encounter
         var target = TargetOf(body, ear);
         float dist = Vector2.Distance(sprite.Position, target);
         bool noise = body.Area >= 0 && heard.Length == map.Sectors.Count && heard[body.Area] > 0;
-        if (sprite.Ambush) return sees;
-        if (noise) return true;
+        if (noise) return !sprite.Ambush || sees;
         if (!sees) return false;
         if (dist <= 64f * DoomMap.Scale) return true;
         var aim = target - sprite.Position;
@@ -449,39 +506,75 @@ internal sealed class Encounter
         return facing <= MathF.PI / 2f;
     }
 
-    private void Strike(Body body, Vector2 player, bool sees)
+    private void Strike(Body body)
     {
-        body.Fired = true;
         var sprite = map.Sprites[body.Index];
-        var aimPoint = TargetOf(body, player);
+        var aimPoint = TargetOf(body, ear);
         var aim = aimPoint - sprite.Position;
         float dist = aim.Length();
         if (dist < 0.001f) return;
         var dir = aim / dist;
         float melee = (44f + TargetRadius(body)) * DoomMap.Scale;
-        bool inMelee = body.Stats.Melee && dist < melee;
-        if (inMelee)
+        sprite.Angle = MathF.Atan2(dir.Y, dir.X);
+        if (sprite.Family == "SKUL") { StartCharge(body); return; }
+        if (sprite.Family == "PAIN") { SpawnSoul(body, sprite.Angle); return; }
+        if (sprite.Family == "VILE")
         {
-            int damage = body.Stats.Radius >= 30
-                ? (Random.Shared.Next(8) + 1) * 4
-                : (Random.Shared.Next(8) + 1) * 3;
-            Speaker.Play(sprite.Family == "TROO" ? "CLAW" : body.Stats.AttackSound, sprite.Position, ear, earYaw);
-            if (body.Target < 0 && sees)
-                HurtPlayer(damage);
+            if (!Sees(body, aimPoint)) return;
+            DamageTarget(body, 20);
+            var fire = aimPoint - dir * (24 * DoomMap.Scale);
+            Speaker.Play("BAREXP", fire, ear, earYaw);
+            RadiusDamage(fire, 70, body.Index);
             return;
         }
+        if (body.Stats.Melee && ApproxDistance(aim) < melee && Sees(body, aimPoint) &&
+            (sprite.Family != "SKEL" || body.Cycle.Name == "Melee"))
+        {
+            var (rolls, multiplier, sound) = sprite.Family switch
+            {
+                "SARG" => (10, 4, "SGTATK"),
+                "SKEL" => (10, 6, "SKEPCH"),
+                "HEAD" => (6, 10, ""),
+                "BOS2" or "BOSS" => (8, 10, "CLAW"),
+                _ => (8, 3, "CLAW")
+            };
+            Speaker.Play(sound, sprite.Position, ear, earYaw);
+            DamageTarget(body, Random.Shared.Next(1, rolls + 1) * multiplier);
+            return;
+        }
+        if (body.Cycle.Name == "Melee") return;
         if (sprite.Family == "POSS" || body.Stats.Ranged == Ranged.Hitscan)
         {
             Speaker.Play(sprite.Family == "POSS" ? "PISTOL" : body.Stats.AttackSound, sprite.Position, ear, earYaw);
-            FirePellet(body, sprite, dir, (Random.Shared.Next(5) + 1) * 3);
+            int pellets = sprite.Family is "SPOS" or "SPID" ? 3 : 1;
+            for (int i = 0; i < pellets; i++)
+                FirePellet(body, sprite, dir, Random.Shared.Next(1, 6) * 3);
             return;
         }
         if (body.Stats.Ranged == Ranged.Ball && body.Stats.Shot != null)
         {
             Speaker.Play(body.Stats.AttackSound, sprite.Position, ear, earYaw);
-            int speed = body.Stats.ShotSpeed <= 0 ? 10 : body.Stats.ShotSpeed;
-            Launch(sprite.Position + dir * (body.Stats.WorldRadius + 0.3f), dir, speed,
-                (Random.Shared.Next(8) + 1) * 3, body.Stats.Shot, "FIRXPL", false, body.Index);
+            if (sprite.Family == "FATT")
+            {
+                // FATSPREAD is ANG90/8. Each volley faces the target, then offsets.
+                const float spread = MathF.PI / 16;
+                if (body.Step == 1)
+                {
+                    Launch(body, sprite, dist, spread);
+                    Launch(body, sprite, dist, 2 * spread);
+                }
+                else if (body.Step == 4)
+                {
+                    Launch(body, sprite, dist, -spread);
+                    Launch(body, sprite, dist, -3 * spread);
+                }
+                else
+                {
+                    Launch(body, sprite, dist, -spread / 2);
+                    Launch(body, sprite, dist, spread / 2);
+                }
+            }
+            else Launch(body, sprite, dist, 0);
         }
     }
 
@@ -505,7 +598,7 @@ internal sealed class Encounter
             best = along;
             hit = other.Index;
         }
-        if (body.Target < 0)
+        if (!Dead)
         {
             var delta = ear - sprite.Position;
             float along = Vector2.Dot(delta, shot);
@@ -548,31 +641,73 @@ internal sealed class Encounter
         fades.Add(new Fade { Index = map.Sprites.Count - 1, Life = 0.25f });
     }
 
-    private bool Launch(Vector2 from, Vector2 dir, int speed, int damage, string family, string boom, bool player,
-        int owner = -1)
+    private void Launch(Body owner, Sprite source, float distance, float spread)
     {
         EnsurePictures();
+        string family = owner.Stats.Shot!;
         string? frame = pictures == null ? null : DoomSprites.FindFrame(pictures, family);
+        if (frame == null) return;
+        int multiplier = family switch
+        {
+            "BAL2" or "APLS" => 5,
+            "BAL7" or "MANF" => 8,
+            "FATB" => 10,
+            "MISL" => 20,
+            _ => 3
+        };
+        float angle = source.Angle + spread;
+        float speed = owner.Stats.ShotSpeed * 35f * DoomMap.Scale;
+        float height = source.Elevation + (family == "FATB" ? 48 : 32) * DoomMap.Scale;
+        float target = owner.Target < 0 ? playerFloor : map.Sprites[owner.Target].Elevation;
+        map.Sprites.Add(new Sprite
+        {
+            Position = source.Position,
+            Elevation = height,
+            Frame = frame,
+            Family = family,
+            Angle = angle,
+            Loose = true
+        });
+        bolts.Add(new Bolt
+        {
+            Index = map.Sprites.Count - 1,
+            Velocity = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * speed,
+            Rise = (target + .75f - height) * speed / Math.Max(distance, .5f),
+            Damage = Random.Shared.Next(1, 9) * multiplier,
+            Owner = owner.Index,
+            Area = owner.Area,
+            Life = 8,
+            Tracer = family == "FATB" ? owner.Target : null,
+            Boom = family is "FATB" or "MISL" ? "BAREXP" : "FIRXPL"
+        });
+    }
+
+    private bool LaunchAimed(Vector2 from, float height, Vector2 dir, float pitch, int speed, int damage)
+    {
+        EnsurePictures();
+        string? frame = pictures == null ? null : DoomSprites.FindFrame(pictures, "MISL");
         if (frame == null) return false;
-        int area = space.Find(from);
-        float feet = area >= 0 ? map.Sectors[area].Floor + 0.8f : 0.8f;
+        float pace = speed * 35f * DoomMap.Scale;
+        float flat = MathF.Cos(pitch);
         map.Sprites.Add(new Sprite
         {
             Position = from,
-            Elevation = feet,
+            Elevation = height,
             Frame = frame,
-            Family = family,
+            Family = "MISL",
             Angle = MathF.Atan2(dir.Y, dir.X),
             Loose = true
         });
         bolts.Add(new Bolt
         {
             Index = map.Sprites.Count - 1,
-            Velocity = dir * (speed * 35f * DoomMap.Scale),
+            Velocity = dir * (pace * flat),
+            Rise = pace * MathF.Sin(pitch),
             Damage = damage,
-            Player = player,
-            Owner = owner,
-            Boom = boom
+            Player = true,
+            Boom = "BAREXP",
+            Area = space.Find(from),
+            Life = 4f
         });
         return true;
     }
@@ -580,67 +715,210 @@ internal sealed class Encounter
     private bool Fly(Bolt bolt, float dt, Vector2 player, float feet)
     {
         var sprite = map.Sprites[bolt.Index];
+        if (bolt.Tracer is int target) Track(bolt, sprite, target, dt);
+        if (sprite.Family != "MISL")
+        {
+            int tics = sprite.Family switch { "FATB" => 2, "APLS" => 5, _ => 4 };
+            sprite.Frame = sprite.Family + (((int)((8 - bolt.Life) * 35 / tics) & 1) == 0 ? "A" : "B");
+        }
         bolt.Life -= dt;
         if (bolt.Life <= 0)
         {
             Boom(bolt, sprite.Position);
             return false;
         }
-        if (sprite.Family == "BAL1" && sprite.Frame.Length >= 6)
-            sprite.Frame = sprite.Frame[..4] + (((int)(bolt.Life * 17.5f) & 1) == 0 ? "A0" : "B0");
-        var delta = bolt.Velocity * dt;
-        int area = space.Find(sprite.Position);
-        float floor = area >= 0 ? map.Sectors[area].Floor : sprite.Elevation;
-        var position = sprite.Position;
-        space.Blockers([]);
-        if (area < 0 || !space.Steer(ref position, ref floor, ref area, delta, 0.2f, 0.4f))
+        var step = bolt.Velocity * dt;
+        float rise = bolt.Rise * dt;
+        int parts = Math.Max(1, (int)MathF.Ceiling(MathF.Max(step.Length(), MathF.Abs(rise)) / 0.12f));
+        var delta = step / parts;
+        float climb = rise / parts;
+        for (int i = 0; i < parts; i++)
         {
-            Boom(bolt, sprite.Position);
-            return false;
+            var next = sprite.Position + delta;
+            float height = sprite.Elevation + climb;
+            if (HitsWorld(sprite.Position, next, sprite.Elevation, height, ref bolt.Area,
+                    out var normal, out float fraction))
+            {
+                sprite.Position = Vector2.Lerp(sprite.Position, next, fraction);
+                sprite.Elevation += climb * fraction;
+                sprite.BlastNormal = normal;
+                Boom(bolt, sprite.Position);
+                return false;
+            }
+            sprite.Position = next;
+            sprite.Elevation = height;
+            if (HitsActor(bolt, sprite, player, feet))
+            {
+                Boom(bolt, sprite.Position);
+                return false;
+            }
         }
-        sprite.Position = position;
-        sprite.Elevation = floor + 0.8f;
-        Body? struck = null;
-        float best = float.MaxValue;
+        return true;
+    }
+
+    private bool HitsWorld(Vector2 from, Vector2 to, float start, float height, ref int area,
+        out Vector3 normal, out float fraction)
+    {
+        normal = Vector3.Zero;
+        fraction = 1;
+        area = space.Find(from, area);
+        if (area < 0) return true;
+        var sector = map.Sectors[area];
+        if (height <= sector.Floor && height < start)
+        {
+            normal = Vector3.UnitY;
+            fraction = Math.Clamp((sector.Floor - start) / (height - start), 0, 1);
+        }
+        if (!sector.Sky && height >= sector.Ceiling && height > start)
+        {
+            normal = -Vector3.UnitY;
+            fraction = Math.Clamp((sector.Ceiling - start) / (height - start), 0, 1);
+        }
+        foreach (var edge in sector.Edges)
+        {
+            if (!Crosses(from, to, map.Vertices[edge.A], map.Vertices[edge.B], out float t) ||
+                t > fraction || Opens(area, edge, start + (height - start) * t)) continue;
+            normal = WallNormal(edge, from);
+            fraction = t;
+        }
+        if (normal != Vector3.Zero) return true;
+        int next = space.Find(to, area);
+        if (next < 0) return true;
+        var room = map.Sectors[next];
+        if (height <= room.Floor + 0.02f)
+        {
+            normal = Vector3.UnitY;
+            return true;
+        }
+        if (!room.Sky && height >= room.Ceiling - 0.02f)
+        {
+            normal = -Vector3.UnitY;
+            return true;
+        }
+        area = next;
+        return false;
+    }
+
+    private Vector3 WallNormal(Edge edge, Vector2 from)
+    {
+        var a = map.Vertices[edge.A];
+        var b = map.Vertices[edge.B];
+        var along = b - a;
+        var normal = new Vector2(-along.Y, along.X);
+        if (normal.LengthSquared() < 1e-8f) return Vector3.UnitY;
+        normal = Vector2.Normalize(normal);
+        if (Vector2.Dot(normal, from - a) < 0) normal = -normal;
+        return new Vector3(normal.X, 0, normal.Y);
+    }
+
+    private bool Opens(int area, Edge edge, float height)
+    {
+        Sector? other = null;
+        foreach (var owner in map.Owners(edge))
+            if (owner != map.Sectors[area]) other = owner;
+        if (other == null) return false;
+        if (space.Doors.TryGetValue(edge, out var door) && door.Open < 0.2f) return false;
+        var here = map.Sectors[area];
+        float low = Math.Max(here.Floor, other.Floor);
+        float high = Math.Min(here.Sky ? 1e6f : here.Ceiling, other.Sky ? 1e6f : other.Ceiling);
+        if (map.Opening(edge) is { } window)
+        {
+            low = Math.Max(low, window.Sill);
+            high = Math.Min(high, window.Lintel);
+        }
+        return height > low + 0.02f && height < high - 0.02f;
+    }
+
+    private static bool Crosses(Vector2 a, Vector2 b, Vector2 c, Vector2 d, out float fraction)
+    {
+        static float Cross(Vector2 p, Vector2 q) => p.X * q.Y - p.Y * q.X;
+        float determinant = Cross(b - a, d - c);
+        fraction = 0;
+        if (MathF.Abs(determinant) < 1e-9f) return false;
+        fraction = Cross(c - a, d - c) / determinant;
+        float along = Cross(c - a, b - a) / determinant;
+        return fraction is > 0 and <= 1 && along is >= 0 and <= 1;
+    }
+
+    private bool HitsActor(Bolt bolt, Sprite sprite, Vector2 player, float feet)
+    {
         foreach (var body in bodies)
         {
             if (body.Index == bolt.Owner || body.Mood == Mood.Death) continue;
-            float gap = Vector2.DistanceSquared(map.Sprites[body.Index].Position, sprite.Position);
+            var target = map.Sprites[body.Index];
+            float gap = Vector2.DistanceSquared(target.Position, sprite.Position);
             float need = body.Stats.WorldRadius + 6f * DoomMap.Scale;
-            if (gap >= need * need || gap >= best) continue;
-            best = gap;
-            struck = body;
+            if (gap >= need * need) continue;
+            if (sprite.Elevation < target.Elevation - 0.1f ||
+                sprite.Elevation > target.Elevation + body.Stats.WorldHeight) continue;
+            if (bolt.Owner >= 0)
+            {
+                var family = map.Sprites[bolt.Owner].Family;
+                if (family == target.Family ||
+                    (family is "BOSS" or "BOS2" && target.Family is "BOSS" or "BOS2")) return true;
+            }
+            Hurt(body, bolt.Damage, bolt.Owner);
+            return true;
         }
+        if (bolt.Player) return false;
         float playerNeed = 22f * DoomMap.Scale;
-        float playerGap = Vector2.DistanceSquared(player, sprite.Position);
-        bool hitPlayer = !bolt.Player && playerGap < playerNeed * playerNeed &&
-                         MathF.Abs(feet - sprite.Elevation) < 1.2f && playerGap < best;
-        if (hitPlayer)
+        if (Vector2.DistanceSquared(player, sprite.Position) < playerNeed * playerNeed &&
+            sprite.Elevation >= feet && sprite.Elevation <= feet + 1.8f)
         {
             HurtPlayer(bolt.Damage);
-            Boom(bolt, sprite.Position);
-            return false;
+            return true;
         }
-        if (struck != null)
-        {
-            Hurt(struck, bolt.Damage, bolt.Owner);
-            Boom(bolt, sprite.Position);
-            return false;
-        }
-        return true;
+        return false;
     }
 
     private void Boom(Bolt bolt, Vector2 at)
     {
         var sprite = map.Sprites[bolt.Index];
         Speaker.Play(bolt.Boom, at, ear, earYaw);
-        if (sprite.Family == "BAL1")
+        if (sprite.Family is "BAL1" or "BAL2" or "BAL7")
         {
-            if (sprite.Frame.Length >= 6) sprite.Frame = sprite.Frame[..4] + "C0";
+            sprite.Frame = sprite.Family + "C0";
             fades.Add(new Fade { Index = bolt.Index, Life = 0.2f });
             return;
         }
+        if (sprite.Family == "MISL") RadiusDamage(at, 128, bolt.Owner);
+        if (sprite.Family is "MISL" or "MANF" && ShowBlast(bolt.Index, 0))
+        {
+            blasts.Add(new Blast { Index = bolt.Index, Step = 0, Wait = 8f / 35f });
+            return;
+        }
         sprite.Hidden = true;
+    }
+
+    private bool ShowBlast(int index, int step)
+    {
+        EnsurePictures();
+        char letter = (char)('B' + step);
+        string frame = "MISL" + letter + "0";
+        if (pictures == null || !DoomSprites.TryLump(pictures, frame, out _)) return false;
+        var sprite = map.Sprites[index];
+        sprite.Family = "MISL";
+        sprite.Frame = frame;
+        sprite.Hidden = false;
+        return true;
+    }
+
+    private void AdvanceBlasts(float dt)
+    {
+        for (int i = blasts.Count - 1; i >= 0; i--)
+        {
+            var blast = blasts[i];
+            blast.Wait -= dt;
+            if (blast.Wait > 0) continue;
+            blast.Step++;
+            if (blast.Step > 2 || !ShowBlast(blast.Index, blast.Step))
+            {
+                map.Sprites[blast.Index].Hidden = true;
+                blasts.RemoveAt(i);
+                continue;
+            }
+            blast.Wait = (blast.Step == 1 ? 6f : 4f) / 35f;
+        }
     }
 
     private void Hurt(Body body, int amount, int source = -1)
@@ -652,9 +930,9 @@ internal sealed class Encounter
         if (source >= 0)
         {
             var attacker = map.Sprites[source].Family;
-            if (attacker is "VILE" or "PAIN") source = -2;
+            if (attacker == "VILE") source = -2;
         }
-        if (source != -2 && source != body.Index && body.Threshold == 0)
+        if (source != -2 && source != body.Index && (body.Threshold == 0 || sprite.Family == "VILE"))
         {
             body.Target = source;
             body.Threshold = 100;
@@ -667,15 +945,18 @@ internal sealed class Encounter
             Begin(body, gib ? "Gib" : "Death");
             if (!DoomActors.Classic(sprite.Family))
                 Speaker.Play(gib ? "SLOP" : body.Stats.Death, sprite.Position, ear, earYaw);
-            else if (sprite.Family == "POSS" && !body.Dropped)
+            string? drop = sprite.Family switch
             {
-                body.Dropped = true;
-                DropClip(sprite);
-            }
+                "POSS" or "SSWV" => "CLIP",
+                "SPOS" => "SHOT",
+                "CPOS" => "MGUN",
+                _ => null
+            };
+            if (drop != null) Drop(sprite, drop);
             if (!body.HasCycle) body.Solid = false;
             return;
         }
-        if (Random.Shared.Next(256) < body.Stats.Pain)
+        if (body.Mood != Mood.Charge && Random.Shared.Next(256) < body.Stats.Pain)
         {
             body.JustHit = true;
             body.Woke = true;
@@ -687,16 +968,16 @@ internal sealed class Encounter
         if (body.Mood == Mood.Look) Wake(body, fromDamage: true);
     }
 
-    private void DropClip(Sprite owner)
+    private void Drop(Sprite owner, string family)
     {
         EnsurePictures();
-        string? frame = pictures == null ? null : DoomSprites.FindFrame(pictures, "CLIP");
+        string? frame = pictures == null ? null : DoomSprites.FindFrame(pictures, family);
         map.Sprites.Add(new Sprite
         {
             Position = owner.Position,
             Elevation = owner.Elevation,
-            Family = "CLIP",
-            Frame = frame ?? "CLIPA0"
+            Family = family,
+            Frame = frame ?? family + "A0"
         });
     }
 
@@ -714,11 +995,17 @@ internal sealed class Encounter
     {
         if (!body.HasCycle) return;
         var tick = Advance(body, dt);
+        while (tick == Tick.Next) tick = Advance(body, 0);
         if (body.Mood == Mood.Death && !DoomActors.Classic(map.Sprites[body.Index].Family) &&
             body.Step >= Math.Max(1, body.Cycle.Steps.Length / 2))
             body.Solid = false;
         if (tick != Tick.Done) return;
-        if (body.Mood is Mood.Attack or Mood.Pain)
+        if (body.Mood == Mood.Death)
+        {
+            map.Sprites[body.Index].Hidden = true;
+            body.HasCycle = false;
+        }
+        if (body.Mood is Mood.Attack or Mood.Pain or Mood.Raise)
         {
             body.Mood = Mood.Chase;
             Begin(body, "Walk");
@@ -741,9 +1028,21 @@ internal sealed class Encounter
             Show(body);
             return Tick.Next;
         }
-        if (body.Cycle.Loop)
+        var family = map.Sprites[body.Index].Family;
+        if (body.Mood == Mood.Attack && family is "CPOS" or "SPID" or "BSPI" or "SSWV")
         {
-            body.Step = 0;
+            // A_CPosRefire keeps firing when P_Random < 40, even if the target is gone.
+            // Spider and arachnotron use the same check with a threshold of 10.
+            int keep = family is "SPID" or "BSPI" ? 10 : 40;
+            if (Random.Shared.Next(256) >= keep &&
+                ((body.Target < 0 && Dead) || !Sees(body, TargetOf(body, ear)))) return Tick.Done;
+            body.Step = 1;
+            Show(body);
+            return Tick.Next;
+        }
+        if (body.Cycle.Loop && body.Mood != Mood.Attack)
+        {
+            body.Step = body.Mood == Mood.Charge ? 2 : 0;
             Show(body);
             return Tick.Next;
         }
@@ -770,7 +1069,6 @@ internal sealed class Encounter
         body.HasCycle = true;
         body.Step = 0;
         body.Tics = 0;
-        body.Fired = false;
         Show(body);
     }
 
@@ -778,9 +1076,24 @@ internal sealed class Encounter
     {
         if (!body.HasCycle || body.Cycle.Steps.Length == 0) return;
         map.Sprites[body.Index].Frame = body.Cycle.Steps[body.Step].Frame;
-        if (body.Mood != Mood.Death || !DoomActors.Classic(map.Sprites[body.Index].Family)) return;
-        bool gib = body.Cycle.Name == "Gib";
         var family = map.Sprites[body.Index].Family;
+        if (family == "SKEL" && body.Cycle.Name == "Melee" && body.Step == 1)
+            Speaker.Play("SKESWG", map.Sprites[body.Index].Position, ear, earYaw);
+        if (family == "VILE" && body.Mood == Mood.Attack && body.Step == 0)
+            Speaker.Play("VILATK", map.Sprites[body.Index].Position, ear, earYaw);
+        if (body.Mood == Mood.Attack)
+        {
+            int first = body.Cycle.Name == "Melee" ? 3 : DoomActors.AttackFrame(family);
+            if (body.Step == first || (family, body.Step) is
+                ("CPOS" or "SPID", 2) or ("SSWV", 4) or ("CYBR", 3 or 5) or ("FATT", 4 or 7))
+                Strike(body);
+            return;
+        }
+        if (body.Mood != Mood.Death) return;
+        if (family == "PAIN" && body.Step == 4)
+            for (int i = 1; i <= 3; i++) SpawnSoul(body, map.Sprites[body.Index].Angle + i * MathF.PI / 2);
+        if (!DoomActors.Classic(family)) return;
+        bool gib = body.Cycle.Name == "Gib";
         if (body.Step == 1)
             Speaker.Play(gib ? "SLOP" : DoomActors.DeathSound(family), map.Sprites[body.Index].Position, ear, earYaw);
         int fall = family == "TROO" ? 3 : 2;
@@ -792,6 +1105,13 @@ internal sealed class Encounter
         foreach (var sprite in map.Sprites)
         {
             if (sprite.Hidden || sprite.Loose) continue;
+            int index = map.Sprites.IndexOf(sprite);
+            var body = bodies.Find(candidate => candidate.Index == index);
+            if (body != null && DoomActors.Floats(sprite.Family) && body.Mood is not (Mood.Death or Mood.Raise))
+            {
+                Hover(body);
+                continue;
+            }
             int area = space.Find(sprite.Position);
             if (area >= 0) sprite.Elevation = map.Sectors[area].Floor;
         }
@@ -799,7 +1119,9 @@ internal sealed class Encounter
 
     private static void EnsurePictures()
     {
-        if (pictures != null || !File.Exists("assets/DOOM2.WAD")) return;
-        pictures = WadFile.Read(File.ReadAllBytes("assets/DOOM2.WAD"));
+        ActiveWad.EnsureDefault();
+        if (pictureGeneration == ActiveWad.Generation) return;
+        pictures = ActiveWad.File;
+        pictureGeneration = ActiveWad.Generation;
     }
 }

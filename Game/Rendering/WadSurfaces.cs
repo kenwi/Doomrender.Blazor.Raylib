@@ -8,6 +8,7 @@ internal sealed class WadSurfaces : IDisposable
     private readonly record struct Surface(Texture2D Texture, int Width, int Height, bool Masked);
     private readonly WadStore store;
     private readonly Dictionary<string, Surface> surfaces = new(StringComparer.Ordinal);
+    private int generation = -1;
 
     public WadSurfaces(WadStore store) => this.store = store;
 
@@ -17,6 +18,12 @@ internal sealed class WadSurfaces : IDisposable
         width = height = 0;
         masked = false;
         if (string.IsNullOrEmpty(name) || name == "-" || !store.EnsureLoaded()) return false;
+        if (generation != store.Generation)
+        {
+            foreach (var cached in surfaces.Values) R.UnloadTexture(cached.Texture);
+            surfaces.Clear();
+            generation = store.Generation;
+        }
         string key = (flat ? "F:" : "W:") + name;
         if (!surfaces.TryGetValue(key, out var surface))
         {

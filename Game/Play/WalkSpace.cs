@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Doomrender;
 
-internal sealed class WalkSpace
+internal sealed partial class WalkSpace
 {
     internal const float Radius = .3f;
     private const float Height = 1.8f;
@@ -198,31 +198,74 @@ internal sealed class WalkSpace
         return !Doors.TryGetValue(edge, out var door) || door.Open >= 0.2f;
     }
 
+    public bool Clear(Vector2 point, float feet, float radius, float height, int area)
+    {
+        int start = SteeringArea(point, area);
+        if (start < 0) start = Find(point, area);
+        if (start < 0 || radius <= 0) return false;
+        return Probe(point, feet, 0, radius, height, start, out float floor, out float roof,
+            out _, out _, out _) && floor + height <= roof;
+    }
+
     public bool Steer(ref Vector2 position, ref float feet, ref int area, Vector2 delta, float radius, float body,
         float climb = Step)
     {
-        area = Find(position, area);
-        if (area < 0) return false;
-        if (delta == default)
+        if (delta == default || radius <= 0) return false;
+        int start = SteeringArea(position, area);
+        if (start < 0) return false;
+        var state = new Footing(position, feet, start);
+        if (!Traverse(ref state, delta, radius, body, climb, slide: true)) return false;
+        (position, feet, area) = state;
+        return true;
+    }
+
+    private int SteeringArea(Vector2 position, int guess)
+    {
+        // Geometry.Contains excludes exact portal boundaries. Keep the last
+        // interior there so the next step can finish crossing the portal.
+        int found = Find(position, guess);
+        if (found >= 0 || (uint)guess >= (uint)sides.Length) return found;
+        foreach (var side in sides[guess])
+            if (side.Neighbor >= 0 && Vector2.Dot(position - side.A, position - side.B) <= 0 &&
+                MathF.Abs((position.X - side.A.X) * (side.B.Y - side.A.Y) -
+                          (position.Y - side.A.Y) * (side.B.X - side.A.X)) < .00001f)
+                return guess;
+        return -1;
+    }
+
+    private readonly record struct Footing(Vector2 Point, float Feet, int Area);
+
+    // Keep each sample inside the previous footprint so Probe cannot skip
+    // a wall or lose the portal connecting two consecutive samples.
+    private bool Traverse(ref Footing state, Vector2 delta, float radius, float height, float climb, bool slide)
+    {
+        int steps = Math.Max(1, (int)MathF.Ceiling(delta.Length() / (.5f * radius)));
+        var step = delta / steps;
+        for (int i = 0; i < steps; i++)
         {
-            feet = map.Sectors[area].Floor;
-            return true;
-        }
-        var next = position + delta;
-        if (!Probe(next, feet, climb, radius, body, area, out float floor, out _, out int count, out var normal, out float depth))
-        {
-            next += normal * (depth + .0001f);
-            if (!Probe(next, feet, climb, radius, body, area, out floor, out _, out count, out _, out _))
-                return false;
-        }
-        position = next;
-        feet = floor;
-        for (int i = 0; i < count; i++)
-            if (Geometry.Contains(map, map.Sectors[touched[i]], next))
+            var next = state.Point + step;
+            int attempts = 0;
+            float floor, roof;
+            int count;
+            while (!Probe(next, state.Feet, climb, radius, height, state.Area,
+                       out floor, out roof, out count, out var normal, out var depth))
             {
-                area = touched[i];
-                break;
+                if (!slide || ++attempts > 3 || normal == default) return false;
+                next += normal * (depth + .0001f);
+                var moved = next - state.Point;
+                if (Vector2.Dot(moved, step) < .2f * step.LengthSquared() ||
+                    moved.LengthSquared() > radius * radius) return false;
             }
+            if (floor + height > roof || next == state.Point) return false;
+            int area = state.Area;
+            for (int j = 1; j < count; j++)
+                if (Geometry.Contains(map, map.Sectors[touched[j]], next))
+                {
+                    area = touched[j];
+                    break;
+                }
+            state = new(next, floor, area);
+        }
         return true;
     }
 

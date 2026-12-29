@@ -21,6 +21,13 @@ public sealed partial class Editor
     private static void Label(string value, int x, int y, Color color, int size = 16) =>
         R.DrawText(value, x, y, size, color);
 
+    private void DrawSpritePreview(string? frame, int top, int limit)
+    {
+        top += 8;
+        if (limit - top < 64) return;
+        SpritePreview.Draw(frame, new Rectangle(CanvasWidth + 18, top, Panel - 36, limit - top));
+    }
+
     // Input and drawing walk the same layout, so hit boxes follow the rendered controls.
     private void Interface(bool draw)
     {
@@ -52,15 +59,16 @@ public sealed partial class Editor
         }
         if (!Quiet)
         {
-            if (Button(184, 14, 84, "V Select", tool == Tool.Select)) ChangeTool(Tool.Select);
-            if (Button(274, 14, 80, "D Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
-            if (Button(360, 14, 84, "B Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
-            if (Button(456, 14, 64, "Grid", grid)) grid = !grid;
-            if (Button(526, 14, 48, "Fit")) Frame();
-            if (Button(580, 14, 60, "Undo", enabled: draft.Count > 0 || undo.Count > 0)) Undo();
-            if (Button(646, 14, 60, "Redo", enabled: redo.Count > 0)) History(redo, undo);
-            if (Button(718, 14, 76, "Split", Split)) ToggleSplit();
-            if (Button(800, 14, 78, "L Light", Lighting)) ToggleLighting();
+            if (Button(184, 14, 72, "V Select", tool == Tool.Select)) ChangeTool(Tool.Select);
+            if (Button(260, 14, 68, "D Draw", tool == Tool.Draw)) ChangeTool(Tool.Draw);
+            if (Button(332, 14, 70, "B Sprite", tool == Tool.Sprite)) ChangeTool(Tool.Sprite);
+            if (Button(406, 14, 78, "N Enemies", tool == Tool.Enemy)) ChangeTool(Tool.Enemy);
+            if (Button(488, 14, 52, "Grid", grid)) grid = !grid;
+            if (Button(544, 14, 40, "Fit")) Frame();
+            if (Button(588, 14, 52, "Undo", enabled: draft.Count > 0 || undo.Count > 0)) Undo();
+            if (Button(644, 14, 52, "Redo", enabled: redo.Count > 0)) History(redo, undo);
+            if (Button(700, 14, 60, "Split", Split)) ToggleSplit();
+            if (Button(764, 14, 68, "L Light", Lighting)) ToggleLighting();
             if (Button(Width - 390, 14, 72, "New")) NewRequested = true;
             if (Button(Width - 312, 14, 72, "Maps")) LibraryRequested = true;
             if (Button(Width - 234, 14, 72, "Save")) SaveAsRequested = true;
@@ -115,6 +123,7 @@ public sealed partial class Editor
             {
                 Tool.Draw => "Draw or split",
                 Tool.Sprite => "Place sprite",
+                Tool.Enemy => "Place enemy",
                 _ when Face is { } face => face.Kind switch
                 {
                     FaceKind.Floor => $"Floor  S{face.Sector:00}",
@@ -144,15 +153,30 @@ public sealed partial class Editor
             ActionRow("Enter   Close sector", ClosePolygon, true);
             ActionRow("Cancel", () => ChangeTool(Tool.Select));
         }
-        else if (tool == Tool.Sprite)
+        else if (tool is Tool.Sprite or Tool.Enemy)
         {
-            Choice("Image", Images, image, id => image = id);
+            var families = PlaceFamilies;
+            if (families.Length > 0)
+            {
+                PlacePick = Math.Clamp(PlacePick, 0, families.Length - 1);
+                Step(tool == Tool.Enemy ? "Enemy" : "Sprite", families[PlacePick], d =>
+                    PlacePick = (PlacePick + d + families.Length) % families.Length);
+            }
+            else if (tool == Tool.Enemy) Note("Load a WAD with enemy sprites.");
+            else Choice("Image", Images, image, id => image = id);
             Note("Click on the map to place.");
+            if (draw && families.Length > 0 && ActiveWad.File != null)
+            {
+                string family = families[Math.Clamp(PlacePick, 0, families.Length - 1)];
+                DrawSpritePreview(DoomSprites.FindFrame(ActiveWad.File, family), y, bottom - 110);
+            }
         }
         else if (Face is { } face)
         {
             Note($"Sector {face.Sector:00}", true);
-            Choice("Texture", MaterialLabels, FaceMaterial, SetFaceMaterial);
+            if (FaceTextures.Length > 0)
+                Step("Texture", FaceTextureName ?? FaceTextures[0], d => SetFaceTexture(StepName(FaceTextures, FaceTextureName, d)));
+            else Choice("Texture", MaterialLabels, FaceMaterial, SetFaceMaterial);
             Step("Offset X", $"{FaceOffsetX:0.###}", d => SetFaceOffset(FaceOffsetX + d * .125f, FaceOffsetY));
             Step("Offset Y", $"{FaceOffsetY:0.###}", d => SetFaceOffset(FaceOffsetX, FaceOffsetY + d * .125f));
             ActionRow("Reset offsets", () => SetFaceOffset(0, 0));
@@ -250,6 +274,9 @@ public sealed partial class Editor
                 break;
             case Kind.Sprite:
                 var sprite = Map.Sprites[selected.Id];
+                if (WadCatalog.Sprites.Length > 0)
+                    Step("Sprite", sprite.Family ?? sprite.Frame?[..Math.Min(4, sprite.Frame.Length)] ?? "none",
+                        d => SetSpriteFamily(sprite, d));
                 if (!string.IsNullOrEmpty(sprite.Frame))
                 {
                     if (SpriteCycles(sprite).Length > 0)
@@ -260,13 +287,14 @@ public sealed partial class Editor
                     }
                     Step("Frame", FrameLabel(sprite), d => CycleAnimation(sprite, d));
                 }
-                else
+                else if (WadCatalog.Sprites.Length == 0)
                     Choice("Image", Images, sprite.Image, v => Edit(() => sprite.Image = v));
                 Number("Offset X", sprite.OffsetX, v => sprite.OffsetX = v, .1f);
                 Number("Offset Y", sprite.OffsetY, v => sprite.OffsetY = v, .1f);
                 Number("Elevation", sprite.Elevation, v => sprite.Elevation = v, .1f);
                 Note("Drag marker to reposition.");
                 ActionRow("Delete sprite", DeleteSelection);
+                if (draw) DrawSpritePreview(LiveFrame ?? sprite.Frame, y, bottom - 110);
                 break;
             default:
                 Note($"{Map.Sectors.Count} sectors     {Map.Vertices.Count} vertices");
@@ -300,6 +328,7 @@ public sealed partial class Editor
         {
             Tool.Draw => "Enter   Close     Backspace   Remove last     Esc   Cancel",
             Tool.Sprite => "Click   Place sprite     Esc   Cancel",
+            Tool.Enemy => "Click   Place enemy     Esc   Cancel",
             _ => "Drag   Vertex or sprite     I   Split edge     Del   Remove"
         };
         Label(Split ? "Tab   Split      Arrows   Pan" : hint, 404, bottom + 11, Muted);
@@ -362,7 +391,9 @@ public sealed partial class Editor
         if (Face is { } selectedFace)
         {
             Note($"Sector {selectedFace.Sector:00}", true);
-            Step("Texture", MaterialLabels[FaceMaterial], d =>
+            if (FaceTextures.Length > 0)
+                Step("Texture", FaceTextureName ?? FaceTextures[0], d => SetFaceTexture(StepName(FaceTextures, FaceTextureName, d)));
+            else Step("Texture", MaterialLabels[FaceMaterial], d =>
                 SetFaceMaterial((FaceMaterial + d + Materials.Length) % Materials.Length));
             Step("Offset X", $"{FaceOffsetX:0.###}", d => SetFaceOffset(FaceOffsetX + d * .125f, FaceOffsetY));
             Step("Offset Y", $"{FaceOffsetY:0.###}", d => SetFaceOffset(FaceOffsetX, FaceOffsetY + d * .125f));
@@ -428,6 +459,9 @@ public sealed partial class Editor
         if (SelectedSprite is { } index && (uint)index < (uint)Map.Sprites.Count)
         {
             var sprite = Map.Sprites[index];
+            if (WadCatalog.Sprites.Length > 0)
+                Step("Sprite", sprite.Family ?? sprite.Frame?[..Math.Min(4, sprite.Frame.Length)] ?? "none",
+                    d => SetSpriteFamily(sprite, d));
             if (!string.IsNullOrEmpty(sprite.Frame))
             {
                 Note(sprite.Family ?? sprite.Frame[..Math.Min(4, sprite.Frame.Length)], true);
@@ -440,6 +474,7 @@ public sealed partial class Editor
                 Step("Frame", FrameLabel(sprite), d => CycleAnimation(sprite, d));
             }
             Note($"X  {sprite.Position.X:0.##}      Y  {sprite.Position.Y:0.##}");
+            if (draw) DrawSpritePreview(LiveFrame ?? sprite.Frame, y, Height - 24);
         }
         else Note("Click an enemy sprite.");
         if (fly)

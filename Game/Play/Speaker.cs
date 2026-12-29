@@ -25,14 +25,30 @@ internal static class Speaker
     public static string Track { get; private set; } = "";
     public static float MusicVolume { get; private set; } = 0.45f;
     private static string[] playlist = [];
+    private static int wadGeneration = -1;
 
     public static void Engage()
     {
-        if (wad != null || !R.IsAudioDeviceReady()) return;
-        string path = "assets/DOOM2.WAD";
-        if (!File.Exists(path)) return;
-        wadBytes = File.ReadAllBytes(path);
-        wad = WadFile.Read(wadBytes);
+        if (!R.IsAudioDeviceReady()) return;
+        ActiveWad.EnsureDefault();
+        if (ActiveWad.Bytes == null || ActiveWad.File == null)
+        {
+            if (wad != null || wadGeneration != ActiveWad.Generation)
+            {
+                Stop();
+                wad = null;
+                wadBytes = null;
+                wadGeneration = ActiveWad.Generation;
+                playlist = [];
+            }
+            return;
+        }
+        if (wad != null && wadGeneration == ActiveWad.Generation) return;
+        Stop();
+        wadBytes = ActiveWad.Bytes;
+        wad = ActiveWad.File;
+        wadGeneration = ActiveWad.Generation;
+        playlist = [];
     }
 
     public static void StartMusic(string? lump)

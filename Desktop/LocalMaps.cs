@@ -10,6 +10,7 @@ public static class LocalMaps
 
         var folder = Path.Combine(Path.GetDirectoryName(file)!, "Maps");
         MapLibrary.Configure(Names, name => File.ReadAllText(MapPath(name)), (name, json) => Save(MapPath(name), json));
+        WadFiles.Configure(ReadWad);
 
         string[] Names()
         {
@@ -50,6 +51,24 @@ public static class LocalMaps
         var device = upper is "CON" or "PRN" or "AUX" or "NUL" ||
             (upper.Length == 4 && upper[..3] is "COM" or "LPT" && char.IsAsciiDigit(upper[3]));
         return (device ? "@" : "") + name + ".json";
+    }
+
+    private static byte[]? ReadWad(string name)
+    {
+        string trimmed = name.Trim();
+        if (trimmed.Length == 0) return null;
+        if (trimmed.Contains('/') || trimmed.Contains('\\') || Path.IsPathRooted(trimmed))
+            return File.Exists(trimmed) ? File.ReadAllBytes(trimmed) : null;
+        string file = ActiveWad.FileName(trimmed);
+        foreach (var folder in new[] { "assets", "Assets", "." })
+        {
+            foreach (var candidate in new[] { file, file.ToUpperInvariant(), file.ToLowerInvariant() }.Distinct())
+            {
+                string path = Path.Combine(folder, candidate);
+                if (File.Exists(path)) return File.ReadAllBytes(path);
+            }
+        }
+        return ActiveWad.ReadAsset(file);
     }
 
     private static void Save(string file, string text)

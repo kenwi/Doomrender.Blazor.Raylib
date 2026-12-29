@@ -234,7 +234,7 @@ public sealed partial class Editor
                         R.DrawLineEx(point, Screen(Map.Vertices[edge.A == selected.Id ? edge.B : edge.A]), 2, Amber);
             Corner(point, Amber, 5);
         }
-        else if (dragging || tool == Tool.Sprite)
+        else if (dragging || tool is Tool.Sprite or Tool.Enemy)
             Marker(point, dragging ? Map.Sprites[selected.Id].Image : image, true, false);
         else if (tool == Tool.Draw)
         {

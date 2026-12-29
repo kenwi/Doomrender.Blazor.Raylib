@@ -16,6 +16,7 @@ public sealed class Preview : IDisposable
     private bool hud;
     private SceneRenderer? scene;
     private int revision = -1;
+    private int wadGeneration = -1;
     private bool positioned;
     private RenderTexture2D target;
     public Camera3D Camera => playing ? player.Camera : flight.Camera;
@@ -32,13 +33,14 @@ public sealed class Preview : IDisposable
             positioned = false;
         }
         var map = playing ? player.PlayMap! : editor.PreviewMap;
-        if (revision != editor.Revision || renderedMap != map)
+        if (revision != editor.Revision || renderedMap != map || wadGeneration != ActiveWad.Generation)
         {
             scene ??= new SceneRenderer();
             scene!.Rebuild(map);
             if (playing) scene.FollowFloors(map);
             renderedMap = map;
             revision = editor.Revision;
+            wadGeneration = ActiveWad.Generation;
         }
         if (playing) scene?.Adopt(map);
         if (map.Sectors.Count == 0) positioned = false;
@@ -171,7 +173,7 @@ public sealed class Preview : IDisposable
         }
         R.BeginTextureMode(target);
         scene!.Draw(flight.Camera,lighting, selected: editor.Face, map: editor.Map, sprite: editor.SelectedSprite,
-            liveSprite: editor.LiveSprite, liveFrame: editor.LiveFrame);
+            liveSprite: editor.LiveSprite, liveFrame: editor.LiveFrame, ghost: editor.PlaceGhost);
         R.EndTextureMode();
         R.DrawTextureRec(target.Texture,new Rectangle(0,0,w,-h),new Vector2(bounds.X,bounds.Y),Color.White);
     }
@@ -183,6 +185,11 @@ public sealed class Preview : IDisposable
             playing ? null : editor.SelectedSprite, playing ? null : editor.LiveSprite, playing ? null : editor.LiveFrame);
         if (playing)
         {
+            int aimX = R.GetScreenWidth() / 2, aimY = R.GetScreenHeight() / 2;
+            R.DrawLine(aimX - 10, aimY, aimX - 3, aimY, Color.RayWhite);
+            R.DrawLine(aimX + 3, aimY, aimX + 10, aimY, Color.RayWhite);
+            R.DrawLine(aimX, aimY - 10, aimX, aimY - 3, Color.RayWhite);
+            R.DrawLine(aimX, aimY + 3, aimX, aimY + 10, Color.RayWhite);
             if (!hud) return;
             R.DrawText($"Health  {player.Health}", 24, 24, 24, player.Dead ? Color.Red : Color.RayWhite);
             R.DrawText($"Awake  {player.Awake}    Alive  {player.Alive}", 24, 54, 20, Color.RayWhite);

@@ -33,6 +33,31 @@ export function save(json) {
     }
 }
 
+export function loadWad() {
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = ".wad,.WAD,application/octet-stream";
+    picker.hidden = true;
+    document.body.appendChild(picker);
+    return new Promise(resolve => {
+        picker.oncancel = () => resolve(null);
+        picker.onchange = async () => {
+            const file = picker.files[0];
+            if (!file) {
+                resolve(null);
+                return;
+            }
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            resolve({ name: file.name, bytes });
+        };
+        if (picker.showPicker) picker.showPicker();
+        else picker.click();
+    }).finally(() => {
+        picker.remove();
+        document.querySelector(".rayforge-canvas")?.focus();
+    });
+}
+
 export function load() {
     const picker = document.createElement("input");
     picker.type = "file";

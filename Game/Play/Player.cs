@@ -90,7 +90,7 @@ public sealed class Player
         pitch = Math.Clamp(pitch - look.Y, -1.52f, 1.52f);
         if (Dead)
         {
-            cast?.Update(Math.Clamp(dt, 0, .25f), position, yaw, feet, false, false);
+            cast?.Update(Math.Clamp(dt, 0, .25f), position, yaw, feet, false, false, pitch, feet + eye + eyeOffset);
             return;
         }
         Vector2 forward = new(MathF.Cos(yaw), MathF.Sin(yaw));
@@ -106,7 +106,7 @@ public sealed class Player
         dt = Math.Clamp(dt, 0, .25f);
         if (dt == 0)
         {
-            cast?.Update(0, position, yaw, feet, fire, rocket);
+            cast?.Update(0, position, yaw, feet, fire, rocket, pitch, feet + eye + eyeOffset);
             return;
         }
         int steps = (int)MathF.Ceiling(dt * 120);
@@ -156,7 +156,7 @@ public sealed class Player
             if (MathF.Abs(eyeOffset) < .0001f && MathF.Abs(eyeVelocity) < .005f)
                 eyeOffset = eyeVelocity = 0;
         }
-        cast?.Update(dt, position, yaw, feet, fire, rocket);
+        cast?.Update(dt, position, yaw, feet, fire, rocket, pitch, feet + eye + eyeOffset);
         space.Blockers([]);
     }
 }

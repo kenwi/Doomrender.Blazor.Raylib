@@ -38,3 +38,18 @@ The WAD is not part of the repository. Place a legitimate copy at `Assets/DOOM2.
 before running the prototype. The editor loads maps through `Game/Maps/WadFile.cs`
 and `Game/Maps/DoomMap.cs`; this script is the earlier conversion sketch, not the
 runtime path.
+
+## PDF extractor
+
+`pdf_extractor.py` renders selected PDF pages to PNG images, one page per file.
+It needs `pdftoppm` from poppler, and `pdfinfo` or the `pypdf` package to count pages.
+Unless you pass `--output`, images are written to the current directory.
+
+```sh
+python Tools/pdf_extractor.py book.pdf 1-10
+python Tools/pdf_extractor.py book.pdf 1-10 --name chapter-1
+python Tools/pdf_extractor.py book.pdf 1-10 --name chapter-1 --output ./pages
+```
+
+`--name chapter-1` writes `chapter-1-1.png`, `chapter-1-2.png`, and so on.
+Without `--name`, the PDF file name is the prefix.

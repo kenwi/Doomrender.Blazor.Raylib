@@ -4,6 +4,8 @@ public readonly record struct DoomCycle(string Name, bool Loop, (string Frame, i
 
 public static class DoomCycles
 {
+    // Attack covers one sequence. Doom's conditional refire jumps past the
+    // wind-up, so looping the entire cycle would replay it and never exit.
     private static readonly Dictionary<string, DoomCycle[]> Cycles = new(StringComparer.Ordinal)
     {
         ["AMMO"] =
@@ -83,7 +85,8 @@ public static class DoomCycles
         [
             new("Stand", true, [("BSPIA", 10), ("BSPIB", 10)]),
             new("Walk", true, [("BSPIA", 3), ("BSPIA", 3), ("BSPIB", 3), ("BSPIB", 3), ("BSPIC", 3), ("BSPIC", 3), ("BSPID", 3), ("BSPID", 3), ("BSPIE", 3), ("BSPIE", 3), ("BSPIF", 3), ("BSPIF", 3)]),
-            new("Attack", true, [("BSPIA", 20), ("BSPIG", 4), ("BSPIH", 4), ("BSPIH", 1)]),
+            new("Sight", false, [("BSPIA", 20)]),
+            new("Attack", false, [("BSPIA", 20), ("BSPIG", 4), ("BSPIH", 4), ("BSPIH", 1)]),
             new("Pain", false, [("BSPII", 3), ("BSPII", 3)]),
             new("Death", false, [("BSPIJ", 20), ("BSPIK", 7), ("BSPIL", 7), ("BSPIM", 7), ("BSPIN", 7), ("BSPIO", 7), ("BSPIP", -1)]),
             new("Raise", false, [("BSPIP", 5), ("BSPIO", 5), ("BSPIN", 5), ("BSPIM", 5), ("BSPIL", 5), ("BSPIK", 5), ("BSPIJ", 5)]),
@@ -144,7 +147,7 @@ public static class DoomCycles
         [
             new("Stand", true, [("CPOSA", 10), ("CPOSB", 10)]),
             new("Walk", true, [("CPOSA", 3), ("CPOSA", 3), ("CPOSB", 3), ("CPOSB", 3), ("CPOSC", 3), ("CPOSC", 3), ("CPOSD", 3), ("CPOSD", 3)]),
-            new("Attack", true, [("CPOSE", 10), ("CPOSF", 4), ("CPOSE", 4), ("CPOSF", 1)]),
+            new("Attack", false, [("CPOSE", 10), ("CPOSF", 4), ("CPOSE", 4), ("CPOSF", 1)]),
             new("Pain", false, [("CPOSG", 3), ("CPOSG", 3)]),
             new("Death", false, [("CPOSH", 5), ("CPOSI", 5), ("CPOSJ", 5), ("CPOSK", 5), ("CPOSL", 5), ("CPOSM", 5), ("CPOSN", -1)]),
             new("Gib", false, [("CPOSO", 5), ("CPOSP", 5), ("CPOSQ", 5), ("CPOSR", 5), ("CPOSS", 5), ("CPOST", -1)]),
@@ -256,7 +259,7 @@ public static class DoomCycles
         [
             new("Stand", true, [("PAINA", 10)]),
             new("Walk", true, [("PAINA", 3), ("PAINA", 3), ("PAINB", 3), ("PAINB", 3), ("PAINC", 3), ("PAINC", 3)]),
-            new("Attack", false, [("PAIND", 5), ("PAINE", 5), ("PAINF", 5), ("PAINF", 1)]),
+            new("Attack", false, [("PAIND", 5), ("PAINE", 5), ("PAINF", 5), ("PAINF", 0)]),
             new("Pain", false, [("PAING", 6), ("PAING", 6)]),
             new("Death", false, [("PAINH", 8), ("PAINI", 8), ("PAINJ", 8), ("PAINK", 8), ("PAINL", 8), ("PAINM", 8)]),
             new("Raise", false, [("PAINM", 8), ("PAINL", 8), ("PAINK", 8), ("PAINJ", 8), ("PAINI", 8), ("PAINH", 8)]),
@@ -343,7 +346,6 @@ public static class DoomCycles
         [
             new("Stand", true, [("SARGA", 10), ("SARGB", 10)]),
             new("Walk", true, [("SARGA", 2), ("SARGA", 2), ("SARGB", 2), ("SARGB", 2), ("SARGC", 2), ("SARGC", 2), ("SARGD", 2), ("SARGD", 2)]),
-            new("Melee", false, [("SARGE", 8), ("SARGF", 8), ("SARGG", 8)]),
             new("Attack", false, [("SARGE", 8), ("SARGF", 8), ("SARGG", 8)]),
             new("Pain", false, [("SARGH", 2), ("SARGH", 2)]),
             new("Death", false, [("SARGI", 8), ("SARGJ", 8), ("SARGK", 4), ("SARGL", 4), ("SARGM", 4), ("SARGN", -1)]),
@@ -369,8 +371,8 @@ public static class DoomCycles
         [
             new("Stand", true, [("SKELA", 10), ("SKELB", 10)]),
             new("Walk", true, [("SKELA", 2), ("SKELA", 2), ("SKELB", 2), ("SKELB", 2), ("SKELC", 2), ("SKELC", 2), ("SKELD", 2), ("SKELD", 2), ("SKELE", 2), ("SKELE", 2), ("SKELF", 2), ("SKELF", 2)]),
-            new("Melee", false, [("SKELG", 1), ("SKELG", 6), ("SKELH", 6), ("SKELI", 6)]),
-            new("Attack", false, [("SKELJ", 1), ("SKELJ", 10), ("SKELK", 10), ("SKELK", 10)]),
+            new("Attack", false, [("SKELJ", 0), ("SKELJ", 10), ("SKELK", 10), ("SKELK", 10)]),
+            new("Melee", false, [("SKELG", 0), ("SKELG", 6), ("SKELH", 6), ("SKELI", 6)]),
             new("Pain", false, [("SKELL", 5), ("SKELL", 5)]),
             new("Death", false, [("SKELL", 7), ("SKELM", 7), ("SKELN", 7), ("SKELO", 7), ("SKELP", 7), ("SKELQ", -1)]),
             new("Raise", false, [("SKELQ", 5), ("SKELP", 5), ("SKELO", 5), ("SKELN", 5), ("SKELM", 5), ("SKELL", 5)]),
@@ -379,7 +381,7 @@ public static class DoomCycles
         [
             new("Stand", true, [("SKULA", 10), ("SKULB", 10)]),
             new("Walk", true, [("SKULA", 6), ("SKULB", 6)]),
-            new("Attack", true, [("SKULC", 10), ("SKULD", 4), ("SKULC", 4), ("SKULD", 4)]),
+            new("Attack", false, [("SKULC", 10), ("SKULD", 4), ("SKULC", 4), ("SKULD", 4)]),
             new("Pain", false, [("SKULE", 3), ("SKULE", 3)]),
             new("Death", false, [("SKULF", 6), ("SKULG", 6), ("SKULH", 6), ("SKULI", 6), ("SKULJ", 6), ("SKULK", 6)]),
         ],
@@ -407,7 +409,7 @@ public static class DoomCycles
         [
             new("Stand", true, [("SPIDA", 10), ("SPIDB", 10)]),
             new("Walk", true, [("SPIDA", 3), ("SPIDA", 3), ("SPIDB", 3), ("SPIDB", 3), ("SPIDC", 3), ("SPIDC", 3), ("SPIDD", 3), ("SPIDD", 3), ("SPIDE", 3), ("SPIDE", 3), ("SPIDF", 3), ("SPIDF", 3)]),
-            new("Attack", true, [("SPIDA", 20), ("SPIDG", 4), ("SPIDH", 4), ("SPIDH", 1)]),
+            new("Attack", false, [("SPIDA", 20), ("SPIDG", 4), ("SPIDH", 4), ("SPIDH", 1)]),
             new("Pain", false, [("SPIDI", 3), ("SPIDI", 3)]),
             new("Death", false, [("SPIDJ", 20), ("SPIDK", 10), ("SPIDL", 10), ("SPIDM", 10), ("SPIDN", 10), ("SPIDO", 10), ("SPIDP", 10), ("SPIDQ", 10), ("SPIDR", 10), ("SPIDS", 30), ("SPIDS", -1)]),
         ],
@@ -425,7 +427,7 @@ public static class DoomCycles
         [
             new("Stand", true, [("SSWVA", 10), ("SSWVB", 10)]),
             new("Walk", true, [("SSWVA", 3), ("SSWVA", 3), ("SSWVB", 3), ("SSWVB", 3), ("SSWVC", 3), ("SSWVC", 3), ("SSWVD", 3), ("SSWVD", 3)]),
-            new("Attack", true, [("SSWVE", 10), ("SSWVF", 10), ("SSWVG", 4), ("SSWVF", 6), ("SSWVG", 4), ("SSWVF", 1)]),
+            new("Attack", false, [("SSWVE", 10), ("SSWVF", 10), ("SSWVG", 4), ("SSWVF", 6), ("SSWVG", 4), ("SSWVF", 1)]),
             new("Pain", false, [("SSWVH", 3), ("SSWVH", 3)]),
             new("Death", false, [("SSWVI", 5), ("SSWVJ", 5), ("SSWVK", 5), ("SSWVL", 5), ("SSWVM", -1)]),
             new("Gib", false, [("SSWVN", 5), ("SSWVO", 5), ("SSWVP", 5), ("SSWVQ", 5), ("SSWVR", 5), ("SSWVS", 5), ("SSWVT", 5), ("SSWVU", 5), ("SSWVV", -1)]),
@@ -481,7 +483,8 @@ public static class DoomCycles
         [
             new("Stand", true, [("VILEA", 10), ("VILEB", 10)]),
             new("Walk", true, [("VILEA", 2), ("VILEA", 2), ("VILEB", 2), ("VILEB", 2), ("VILEC", 2), ("VILEC", 2), ("VILED", 2), ("VILED", 2), ("VILEE", 2), ("VILEE", 2), ("VILEF", 2), ("VILEF", 2)]),
-            new("Attack", false, [("VILEG", 1), ("VILEG", 10), ("VILEH", 8), ("VILEI", 8), ("VILEJ", 8), ("VILEK", 8), ("VILEL", 8), ("VILEM", 8), ("VILEN", 8), ("VILEO", 8), ("VILEP", 20)]),
+            new("Attack", false, [("VILEG", 0), ("VILEG", 10), ("VILEH", 8), ("VILEI", 8), ("VILEJ", 8), ("VILEK", 8), ("VILEL", 8), ("VILEM", 8), ("VILEN", 8), ("VILEO", 8), ("VILEP", 20)]),
+            new("Heal", false, [("VILE[", 10), ("VILE\\", 10), ("VILE]", 10)]),
             new("Pain", false, [("VILEQ", 5), ("VILEQ", 5)]),
             new("Death", false, [("VILEQ", 7), ("VILER", 7), ("VILES", 7), ("VILET", 7), ("VILEU", 7), ("VILEV", 7), ("VILEW", 7), ("VILEX", 5), ("VILEY", 5), ("VILEZ", -1)]),
         ],

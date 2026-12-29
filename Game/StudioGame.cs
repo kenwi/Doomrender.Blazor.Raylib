@@ -15,6 +15,8 @@ public sealed class StudioGame : GameBase
         shelf.Start();
         MapFiles.Failed = message => editor.Notify(message);
         MapFiles.Received = shelf.Import;
+        WadFiles.Failed = message => editor.Notify(message);
+        WadFiles.Received = shelf.AcceptWad;
     }
 
     public override void Update(float deltaTime)
@@ -65,6 +67,8 @@ public sealed class StudioGame : GameBase
     public override void Dispose()
     {
         MapFiles.Received = MapFiles.Failed = null;
+        WadFiles.Received = null;
+        WadFiles.Failed = null;
         preview.Dispose();
     }
 }

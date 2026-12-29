@@ -9,6 +9,7 @@ internal static class BrowserMaps
         var files = await ImportAsync(js, "./mapFiles.js");
         MapFiles.Configure(json => Save(files, json), () => LoadAsync(files));
         MapLibrary.Configure(() => Names(files), name => Read(files, name), (name, json) => Write(files, name, json));
+        WadFiles.Configure(ActiveWad.ReadAsset, () => LoadWadAsync(files), uploadPreferred: true);
 
         var preview = await ImportAsync(js, "./preview.js");
         Preview.ModeChanged = active => SetPreview(preview, active);
@@ -45,6 +46,30 @@ internal static class BrowserMaps
         {
             throw new InvalidOperationException(error.Message, error);
         }
+    }
+
+    private static async ValueTask<(string Name, byte[] Bytes)?> LoadWadAsync(IJSInProcessObjectReference files)
+    {
+        try
+        {
+            var picked = await files.InvokeAsync<WadPick?>("loadWad");
+            if (picked?.Bytes == null || picked.Bytes.Length == 0) return null;
+            return (string.IsNullOrWhiteSpace(picked.Name) ? "upload.wad" : picked.Name, picked.Bytes);
+        }
+        catch (JSDisconnectedException)
+        {
+            return null;
+        }
+        catch (JSException error)
+        {
+            throw new InvalidOperationException(error.Message, error);
+        }
+    }
+
+    private sealed class WadPick
+    {
+        public string Name { get; set; } = "";
+        public byte[] Bytes { get; set; } = [];
     }
 
     private static async ValueTask<string?> LoadAsync(IJSInProcessObjectReference files)

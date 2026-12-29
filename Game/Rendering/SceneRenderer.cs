@@ -253,7 +253,8 @@ internal sealed partial class SceneRenderer : IDisposable
     }
 
     public void Draw(Camera3D camera, bool lighting = false, IReadOnlyDictionary<Edge,DoorMotion>? motion = null,
-        FaceId? selected = null, Level? map = null, int? sprite = null, int? liveSprite = null, string? liveFrame = null)
+        FaceId? selected = null, Level? map = null, int? sprite = null, int? liveSprite = null, string? liveFrame = null,
+        Sprite? ghost = null)
     {
         lighting = lighting && sectorLighting.EnsureLoaded(materials[0].Shader);
         SetColors(lighting);
@@ -272,7 +273,7 @@ internal sealed partial class SceneRenderer : IDisposable
         foreach (var (placed,tint,lift,origin,index) in sprites.Select((s, i) => (s.Sprite, s.Lit, s.Lift, s.Base, i))
             .OrderByDescending(s => Vector3.DistanceSquared(camera.Position, At(s.Sprite.Position, s.Sprite.Elevation))))
         {
-            if (placed.Hidden) continue;
+            if (placed.Hidden || Exploding(placed)) continue;
             var shown = liveSprite == index && liveFrame != null ? placed with { Frame = liveFrame } : placed;
             if (!Resolve(camera, right, shown, lift, origin, out var texture, out var size,
                     out var billboardOrigin, out bool flip, out _, out var anchor))
@@ -282,7 +283,22 @@ internal sealed partial class SceneRenderer : IDisposable
                 : new Rectangle(0, 0, texture.Width, texture.Height);
             R.DrawBillboardPro(camera,texture,source,anchor,camera.Up,size,billboardOrigin,0,lighting ? tint : Color.White);
         }
+        if (ghost != null)
+        {
+            var room = map?.Sectors.FirstOrDefault(s => Geometry.Contains(map, s, ghost.Position));
+            float floor = room?.Floor ?? ghost.Elevation;
+            var tint = SectorLighting.Tint(room?.Light ?? 192);
+            if (Resolve(camera, right, ghost, room, floor, out var texture, out var size,
+                    out var billboardOrigin, out bool flip, out _, out var anchor))
+            {
+                var source = flip
+                    ? new Rectangle(texture.Width, 0, -texture.Width, texture.Height)
+                    : new Rectangle(0, 0, texture.Width, texture.Height);
+                R.DrawBillboardPro(camera,texture,source,anchor,camera.Up,size,billboardOrigin,0,lighting ? tint : Color.White);
+            }
+        }
         if (lighting || cutout) R.EndShaderMode();
+        DrawExplosions(camera, right);
         if (selected is { } face && map != null) FacePicker.Draw(map, face);
         if (sprite is { } selectedIndex) DrawSprite(camera, right, selectedIndex, liveSprite, liveFrame);
         R.EndMode3D();
@@ -341,9 +357,81 @@ internal sealed partial class SceneRenderer : IDisposable
         }
         anchor = At(sprite.Position, sprite.Elevation + ((lift?.Floor ?? floor) - floor))
             + right * sprite.OffsetX + camera.Up * sprite.OffsetY;
-        if (wadSprite && lump != null)
+        if (Exploding(sprite))
+            origin = size / 2;
+        else if (wadSprite && lump != null)
             anchor.Y += wadSprites.FloorLift(lump);
         return true;
+    }
+
+    private static bool Exploding(Sprite sprite) =>
+        sprite.Family == "MISL" && sprite.Frame is { Length: >= 5 } && sprite.Frame[4] is 'B' or 'C' or 'D';
+
+    private void DrawBlast(Sprite sprite, Camera3D camera, Vector3 right, Vector3 up)
+    {
+        if (string.IsNullOrEmpty(sprite.Frame) ||
+            !wadSprites.TryGet(sprite.Frame, out var texture, out var size, out _))
+            return;
+        var center = At(sprite.Position, sprite.Elevation);
+        var normal = sprite.BlastNormal;
+        float distance = Vector3.Dot(camera.Position - center, normal);
+        // Keep the billboard's screen shape. Slide only the penetrating vertices
+        // along their view rays to just in front of the impact plane. Subdivision
+        // limits texture distortion where the depth changes at a grazing angle.
+        const int divisions = 16;
+        void Corner(int x, int y)
+        {
+            float u = (float)x / divisions, v = (float)y / divisions;
+            var offset = right * ((u - .5f) * size.X) + up * ((.5f - v) * size.Y);
+            var point = center + offset;
+            float side = Vector3.Dot(offset, normal);
+            if (distance > 0 && side < .005f * distance)
+                point = Vector3.Lerp(camera.Position, point, .995f * distance / (distance - side));
+            Rlgl.TexCoord2f(u, v);
+            Rlgl.Vertex3f(point.X, point.Y, point.Z);
+        }
+
+        Rlgl.SetTexture(texture.Id);
+        Rlgl.Begin((int)DrawMode.Quads);
+        Rlgl.Color4ub(255, 255, 255, 255);
+        for (int y = 0; y < divisions; y++)
+        for (int x = 0; x < divisions; x++)
+        {
+            Corner(x, y + 1);
+            Corner(x + 1, y + 1);
+            Corner(x + 1, y);
+            Corner(x, y);
+        }
+        Rlgl.End();
+        Rlgl.SetTexture(0);
+    }
+
+    private void DrawExplosions(Camera3D camera, Vector3 right)
+    {
+        var up = Vector3.Normalize(Vector3.Cross(right, camera.Target - camera.Position));
+        bool started = false;
+        foreach (var (placed, _, lift, origin) in sprites)
+        {
+            if (placed.Hidden || !Exploding(placed)) continue;
+            if (!started && spriteCutout.EnsureLoaded(materials[0].Shader))
+            {
+                R.BeginShaderMode(spriteCutout.Shader);
+                started = true;
+            }
+            if (placed.BlastNormal.LengthSquared() > 0.5f)
+            {
+                DrawBlast(placed, camera, right, up);
+                continue;
+            }
+            if (!Resolve(camera, right, placed, lift, origin, out var texture, out var size,
+                    out var billboardOrigin, out bool flip, out _, out var anchor))
+                continue;
+            var source = flip
+                ? new Rectangle(texture.Width, 0, -texture.Width, texture.Height)
+                : new Rectangle(0, 0, texture.Width, texture.Height);
+            R.DrawBillboardPro(camera, texture, source, anchor, up, size, billboardOrigin, 0, Color.White);
+        }
+        if (started) R.EndShaderMode();
     }
 
     private void DrawSprite(Camera3D camera, Vector3 right, int index, int? liveSprite, string? liveFrame)
