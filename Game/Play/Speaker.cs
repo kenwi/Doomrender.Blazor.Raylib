@@ -23,6 +23,7 @@ internal static class Speaker
     private static byte[]? musicBytes;
     public static bool MusicOn { get; private set; }
     public static string Track { get; private set; } = "";
+    public static float MusicVolume { get; private set; } = 0.45f;
     private static string[] playlist = [];
 
     public static void Engage()
@@ -47,7 +48,7 @@ internal static class Speaker
         {
             R.SetAudioStreamBufferSizeDefault(chunk.Length);
             stream = R.LoadAudioStream(22050, 16, 1);
-            R.SetAudioStreamVolume(stream, 0.45f);
+            R.SetAudioStreamVolume(stream, MusicVolume);
             R.PlayAudioStream(stream);
             Feed();
             Feed();
@@ -72,7 +73,7 @@ internal static class Speaker
             }
         }
         music.Looping = true;
-        R.SetMusicVolume(music, 0.45f);
+        R.SetMusicVolume(music, MusicVolume);
         R.PlayMusicStream(music);
         musicLoaded = MusicOn = true;
         Track = lump;
@@ -87,6 +88,14 @@ internal static class Speaker
         int index = Array.IndexOf(playlist, Track);
         index = index < 0 ? 0 : (index + delta % playlist.Length + playlist.Length) % playlist.Length;
         StartMusic(playlist[index]);
+    }
+
+    public static void NudgeVolume(int steps)
+    {
+        if (steps == 0) return;
+        MusicVolume = Math.Clamp(MusicVolume + steps * 0.05f, 0f, 1f);
+        if (streamOn) R.SetAudioStreamVolume(stream, MusicVolume);
+        else if (musicLoaded) R.SetMusicVolume(music, MusicVolume);
     }
 
     public static void ToggleMusic()

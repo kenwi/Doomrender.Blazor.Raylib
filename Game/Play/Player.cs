@@ -23,6 +23,7 @@ public sealed class Player
     public int Alive => cast?.Alive ?? 0;
     public bool Music => Speaker.MusicOn;
     public string Track => Speaker.Track;
+    public int MusicLevel => (int)MathF.Round(Speaker.MusicVolume * 100f);
     internal IReadOnlyDictionary<Edge,DoorMotion>? Doors => space?.Doors;
     private Vector2 position, velocity;
     private float feet, verticalSpeed, yaw, pitch;
@@ -70,6 +71,8 @@ public sealed class Player
         if (R.IsKeyPressed(KeyboardKey.M)) Speaker.ToggleMusic();
         if (R.IsKeyPressed(KeyboardKey.Comma)) Speaker.StepTrack(-1);
         if (R.IsKeyPressed(KeyboardKey.Period)) Speaker.StepTrack(1);
+        if (R.IsKeyPressed(KeyboardKey.PageUp)) Speaker.NudgeVolume(1);
+        if (R.IsKeyPressed(KeyboardKey.PageDown)) Speaker.NudgeVolume(-1);
         Advance(dt, move, Key(KeyboardKey.LeftShift) + Key(KeyboardKey.RightShift) > 0,
             mouseDelta * .0025f + turn * (dt * 1.8f), R.IsKeyPressed(KeyboardKey.Space),
             R.IsMouseButtonPressed(MouseButton.Left) || R.IsKeyPressed(KeyboardKey.F),

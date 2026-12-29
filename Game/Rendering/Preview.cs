@@ -13,6 +13,7 @@ public sealed class Preview : IDisposable
     private readonly Flight flight = new();
     private readonly Player player = new();
     private bool playing;
+    private bool hud;
     private SceneRenderer? scene;
     private int revision = -1;
     private bool positioned;
@@ -57,6 +58,7 @@ public sealed class Preview : IDisposable
             return;
         }
         playing = play;
+        hud = false;
         editor.ClearFace();
         FaceEditChanged?.Invoke(false);
         Sync(editor);
@@ -111,7 +113,11 @@ public sealed class Preview : IDisposable
         }
         var delta = capture.ConsumeDelta();
         if (!capture.IsCaptured) delta = default;
-        if (playing) player.Update(deltaTime,delta);
+        if (playing)
+        {
+            if (R.IsKeyPressed(KeyboardKey.H)) hud = !hud;
+            player.Update(deltaTime,delta);
+        }
         else
         {
             editor.AdvanceSprites(deltaTime);
@@ -177,11 +183,12 @@ public sealed class Preview : IDisposable
             playing ? null : editor.SelectedSprite, playing ? null : editor.LiveSprite, playing ? null : editor.LiveFrame);
         if (playing)
         {
+            if (!hud) return;
             R.DrawText($"Health  {player.Health}", 24, 24, 24, player.Dead ? Color.Red : Color.RayWhite);
             R.DrawText($"Awake  {player.Awake}    Alive  {player.Alive}", 24, 54, 20, Color.RayWhite);
             string song = player.Track.Length > 0 ? player.Track : "no song";
-            R.DrawText((player.Music ? "Music on" : "Music off") + "    " + song, 24, 80, 20, Color.LightGray);
-            R.DrawText("F or click pistol    G rocket    M music    , and . songs    Home restart", 24, 108, 18, Color.LightGray);
+            R.DrawText((player.Music ? "Music on" : "Music off") + "    " + song + "    " + player.MusicLevel + "%", 24, 80, 20, Color.LightGray);
+            R.DrawText("F or click pistol    G rocket    M music    , and . songs    PgUp PgDn volume    H text    Home restart", 24, 108, 18, Color.LightGray);
             return;
         }
         int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;
