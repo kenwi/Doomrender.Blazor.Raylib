@@ -21,6 +21,7 @@ internal sealed partial class SceneRenderer : IDisposable
     private readonly WadSurfaces wadSurfaces;
     private Material wadMaterial;
     private (Sprite Sprite, Color Lit, Sector? Lift, float Base)[] sprites = [];
+    private readonly List<(Sprite Sprite, Color Lit, Sector? Lift, float Base, int Index, float Distance)> drawn = [];
     private bool floors;
 
     public SceneRenderer()
@@ -232,24 +233,44 @@ internal sealed partial class SceneRenderer : IDisposable
     public void Adopt(Level map)
     {
         if (sprites.Length == map.Sprites.Count) return;
-        TakeSprites(map, null);
+        // Shots and blood add sprites during play. Keep the sprites already placed
+        // and only resolve the new ones, instead of rescanning the whole map.
+        if (sprites.Length > map.Sprites.Count)
+        {
+            TakeSprites(map, null);
+            return;
+        }
+        var grown = new (Sprite Sprite, Color Lit, Sector? Lift, float Base)[map.Sprites.Count];
+        sprites.CopyTo(grown, 0);
+        var bounds = Bounds(map);
+        for (int i = sprites.Length; i < grown.Length; i++)
+            grown[i] = Place(map, map.Sprites[i], bounds);
+        sprites = grown;
     }
 
     private void TakeSprites(Level map, (Sector room, Vector2 min, Vector2 max)[]? bounds)
     {
-        bounds ??= map.Sectors.Select(room =>
+        bounds ??= Bounds(map);
+        sprites = new (Sprite Sprite, Color Lit, Sector? Lift, float Base)[map.Sprites.Count];
+        for (int i = 0; i < sprites.Length; i++)
+            sprites[i] = Place(map, map.Sprites[i], bounds);
+    }
+
+    private static (Sector room, Vector2 min, Vector2 max)[] Bounds(Level map) =>
+        map.Sectors.Select(room =>
         {
             var corners = room.Loop.Select(i => map.Vertices[i]).ToArray();
             return (room, min: corners.Aggregate(Vector2.Min), max: corners.Aggregate(Vector2.Max));
         }).ToArray();
-        sprites = map.Sprites.Select(sprite =>
-        {
-            var p = sprite.Position;
-            var room = bounds.FirstOrDefault(b => p.X >= b.min.X && p.X <= b.max.X &&
-                p.Y >= b.min.Y && p.Y <= b.max.Y && Geometry.Contains(map, b.room, p)).room;
-            return (sprite, SectorLighting.Tint(room?.Light ?? 192),
-                floors || room?.Lift == null ? null : room, room?.Floor ?? sprite.Elevation);
-        }).ToArray();
+
+    private (Sprite Sprite, Color Lit, Sector? Lift, float Base) Place(
+        Level map, Sprite sprite, (Sector room, Vector2 min, Vector2 max)[] bounds)
+    {
+        var p = sprite.Position;
+        var room = bounds.FirstOrDefault(b => p.X >= b.min.X && p.X <= b.max.X &&
+            p.Y >= b.min.Y && p.Y <= b.max.Y && Geometry.Contains(map, b.room, p)).room;
+        return (sprite, SectorLighting.Tint(room?.Light ?? 192),
+            floors || room?.Lift == null ? null : room, room?.Floor ?? sprite.Elevation);
     }
 
     public void Draw(Camera3D camera, bool lighting = false, IReadOnlyDictionary<Edge,DoorMotion>? motion = null,
@@ -270,10 +291,17 @@ internal sealed partial class SceneRenderer : IDisposable
         bool cutout = !lighting && spriteCutout.EnsureLoaded(materials[0].Shader);
         if (cutout) R.BeginShaderMode(spriteCutout.Shader);
         DrawBatches(lighting, masked: true);
-        foreach (var (placed,tint,lift,origin,index) in sprites.Select((s, i) => (s.Sprite, s.Lit, s.Lift, s.Base, i))
-            .OrderByDescending(s => Vector3.DistanceSquared(camera.Position, At(s.Sprite.Position, s.Sprite.Elevation))))
+        drawn.Clear();
+        for (int i = 0; i < sprites.Length; i++)
         {
+            var placed = sprites[i].Sprite;
             if (placed.Hidden || Exploding(placed)) continue;
+            drawn.Add((placed, sprites[i].Lit, sprites[i].Lift, sprites[i].Base, i,
+                Vector3.DistanceSquared(camera.Position, At(placed.Position, placed.Elevation))));
+        }
+        drawn.Sort((a, b) => b.Distance.CompareTo(a.Distance));
+        foreach (var (placed, tint, lift, origin, index, _) in drawn)
+        {
             var shown = liveSprite == index && liveFrame != null ? placed with { Frame = liveFrame } : placed;
             if (!Resolve(camera, right, shown, lift, origin, out var texture, out var size,
                     out var billboardOrigin, out bool flip, out _, out var anchor))

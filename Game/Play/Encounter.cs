@@ -524,7 +524,7 @@ internal sealed partial class Encounter
             DamageTarget(body, 20);
             var fire = aimPoint - dir * (24 * DoomMap.Scale);
             Speaker.Play("BAREXP", fire, ear, earYaw);
-            RadiusDamage(fire, 70, body.Index);
+            RadiusDamage(fire, 70, body.Index, body.Area);
             return;
         }
         if (body.Stats.Melee && ApproxDistance(aim) < melee && Sees(body, aimPoint) &&
@@ -881,7 +881,7 @@ internal sealed partial class Encounter
             fades.Add(new Fade { Index = bolt.Index, Life = 0.2f });
             return;
         }
-        if (sprite.Family == "MISL") RadiusDamage(at, 128, bolt.Owner);
+        if (sprite.Family == "MISL") RadiusDamage(at, 128, bolt.Owner, bolt.Area);
         if (sprite.Family is "MISL" or "MANF" && ShowBlast(bolt.Index, 0))
         {
             blasts.Add(new Blast { Index = bolt.Index, Step = 0, Wait = 8f / 35f });
@@ -1102,10 +1102,10 @@ internal sealed partial class Encounter
 
     private void Stick()
     {
-        foreach (var sprite in map.Sprites)
+        for (int index = 0; index < map.Sprites.Count; index++)
         {
+            var sprite = map.Sprites[index];
             if (sprite.Hidden || sprite.Loose) continue;
-            int index = map.Sprites.IndexOf(sprite);
             var body = bodies.Find(candidate => candidate.Index == index);
             if (body != null && DoomActors.Floats(sprite.Family) && body.Mood is not (Mood.Death or Mood.Raise))
             {

@@ -11,10 +11,15 @@ internal sealed partial class Encounter
             Hurt(victim, damage, source.Index);
     }
 
-    private void RadiusDamage(Vector2 center, int power, int owner)
+    private void RadiusDamage(Vector2 center, int power, int owner, int area = -1)
     {
-        int area = space.Find(center);
-        if (area < 0) area = space.Find(map.Sprites[owner].Position);
+        // A rocket that stops on a wall can land outside every sector polygon.
+        // The player rocket has no owner sprite, so the fallback must not index the list.
+        if (area < 0) area = space.Find(center);
+        if (area < 0 && (uint)owner < (uint)map.Sprites.Count)
+            area = space.Find(map.Sprites[owner].Position);
+        if (area < 0) area = space.Find(ear);
+        if (area < 0) return;
         int Damage(Vector2 point, int radius)
         {
             var delta = Vector2.Abs(center - point);
