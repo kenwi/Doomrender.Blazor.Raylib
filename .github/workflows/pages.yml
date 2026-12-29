@@ -50,7 +50,18 @@ jobs:
 
       - name: Pack Rayforge
         working-directory: Rayforge
-        run: ./scripts/pack.sh
+        run: |
+          set -euo pipefail
+          # Pages publishes the web host only. Rayforge.Desktop is unused here.
+          packages_dir=artifacts/packages
+          feed_dir=nuget-local
+          mkdir -p "$packages_dir" "$feed_dir"
+          rm -f "$packages_dir"/Rayforge.*.nupkg "$feed_dir"/Rayforge.*.nupkg
+          dotnet pack src/Rayforge.Core/Rayforge.Core.csproj -c Release -o "$packages_dir"
+          dotnet pack src/Rayforge.Web/Rayforge.Web.csproj -c Release -o "$packages_dir"
+          for package in "$packages_dir"/Rayforge.*.nupkg; do
+            dotnet nuget push "$package" --source "$feed_dir"
+          done
 
       - name: Publish the web host
         working-directory: Doomrender.Blazor.Raylib
