@@ -53,8 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           # Pages publishes the web host only. Rayforge.Desktop is unused here.
-          packages_dir=artifacts/packages
-          feed_dir=nuget-local
+          packages_dir="$PWD/artifacts/packages"
+          feed_dir="$PWD/nuget-local"
           mkdir -p "$packages_dir" "$feed_dir"
           rm -f "$packages_dir"/Rayforge.*.nupkg "$feed_dir"/Rayforge.*.nupkg
           dotnet pack src/Rayforge.Core/Rayforge.Core.csproj -c Release -o "$packages_dir"
