@@ -722,13 +722,13 @@ internal sealed partial class Encounter
                 }
                 return true;
             }
-            if (HitsWorld(pos, next, z, nextZ, ref area, out _, out float fraction, skyHits: true))
+            if (HitsWorld(pos, next, z, nextZ, ref area, out var normal, out float fraction, skyHits: true))
             {
                 var at = Vector2.Lerp(pos, next, fraction);
                 float hz = z + (nextZ - z) * fraction;
                 at -= dir * (flat * 0.05f);
                 hz -= rise * 0.05f;
-                if (wallPuff) Splash(at, hz, 0, blood: false, puff);
+                if (wallPuff) Splash(at, hz, 0, blood: false, puff, normal);
                 return false;
             }
             pos = next;
@@ -789,7 +789,8 @@ internal sealed partial class Encounter
         return along > 0.001f || length < 1e-5f;
     }
 
-    private void Splash(Vector2 point, float elevation, int damage, bool blood, char puff = 'A')
+    private void Splash(Vector2 point, float elevation, int damage, bool blood, char puff = 'A',
+        Vector3 normal = default)
     {
         EnsurePictures();
         string prefix = blood ? "BLUD" : "PUFF";
@@ -807,7 +808,8 @@ internal sealed partial class Encounter
             Elevation = elevation,
             Family = prefix,
             Frame = frame,
-            Loose = true
+            Loose = true,
+            BlastNormal = normal
         });
         fades.Add(new Fade
         {

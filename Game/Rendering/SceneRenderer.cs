@@ -412,8 +412,14 @@ internal sealed partial class SceneRenderer : IDisposable
         return true;
     }
 
-    private static bool Exploding(Sprite sprite) =>
-        sprite.Family == "MISL" && sprite.Frame is { Length: >= 5 } && sprite.Frame[4] is 'B' or 'C' or 'D';
+    private static bool Exploding(Sprite sprite)
+    {
+        if (sprite.Family is "PLSE" or "BFE1" or "BFE2" or "PUFF" or "BLUD") return true;
+        if (sprite.Frame is not { Length: >= 5 }) return false;
+        char frame = sprite.Frame[4];
+        if (sprite.Family == "MISL") return frame is 'B' or 'C' or 'D';
+        return sprite.Family is "BAL1" or "BAL2" or "BAL7" && frame is 'C' or 'D' or 'E';
+    }
 
     private void DrawBlast(Sprite sprite, Camera3D camera, Vector3 right, Vector3 up)
     {
