@@ -21,6 +21,19 @@ internal sealed class WadSprites : IDisposable
         generation = store.Generation;
     }
 
+    public bool TryPatch(string name, out Texture2D texture, out int width, out int height, out int left, out int top)
+    {
+        texture = default;
+        width = height = left = top = 0;
+        if (!TryGet(name, out texture, out _, out _)) return false;
+        var frame = frames[name];
+        width = frame.Width;
+        height = frame.Height;
+        left = frame.Left;
+        top = frame.Top;
+        return true;
+    }
+
     public bool TryGet(string name, out Texture2D texture, out Vector2 size, out Vector2 origin) =>
         TryGet(name, false, out texture, out size, out origin);
 

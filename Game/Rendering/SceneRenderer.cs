@@ -332,6 +332,24 @@ internal sealed partial class SceneRenderer : IDisposable
         R.EndMode3D();
     }
 
+    // Doom draws the weapon in a 320x200 view. Scale that view to the window height
+    // and keep it centered so the patch offsets stay in the original screen space.
+    public void DrawWeapon(string frame, string? flash, float sy)
+    {
+        float scale = R.GetScreenHeight() / 200f;
+        float originX = (R.GetScreenWidth() - 320f * scale) * 0.5f;
+        DrawPatch(frame, sy, scale, originX);
+        if (flash != null) DrawPatch(flash, sy, scale, originX);
+    }
+
+    private void DrawPatch(string name, float sy, float scale, float originX)
+    {
+        if (!wadSprites.TryPatch(name, out var texture, out int width, out int height, out int left, out int top))
+            return;
+        var dest = new Rectangle(originX + (1 - left) * scale, (sy - top) * scale, width * scale, height * scale);
+        R.DrawTexturePro(texture, new Rectangle(0, 0, width, height), dest, Vector2.Zero, 0, Color.White);
+    }
+
     public int PickSprite(Level map, Camera3D camera, Ray ray, out float distance,
         int? liveSprite = null, string? liveFrame = null)
     {
@@ -385,7 +403,9 @@ internal sealed partial class SceneRenderer : IDisposable
         }
         anchor = At(sprite.Position, sprite.Elevation + ((lift?.Floor ?? floor) - floor))
             + right * sprite.OffsetX + camera.Up * sprite.OffsetY;
-        if (Exploding(sprite))
+        // Loose shots, puffs, and blasts store the flight or impact point.
+        // Drawing them from the sprite feet puts the graphic above that point.
+        if (Exploding(sprite) || sprite.Loose)
             origin = size / 2;
         else if (wadSprite && lump != null)
             anchor.Y += wadSprites.FloorLift(lump);

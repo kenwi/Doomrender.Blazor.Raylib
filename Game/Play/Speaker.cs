@@ -163,7 +163,12 @@ internal static class Speaker
     {
         Engage();
         if (wad == null || wadBytes == null || string.IsNullOrEmpty(name)) return;
-        if (!TryLump(name.StartsWith("DS", StringComparison.Ordinal) ? name : "DS" + name, out var lump)) return;
+        // Sound names are stored without the DS prefix. DSHTGN already starts with
+        // those letters, so the lump is always DS plus the sound name.
+        string lumpName = "DS" + name;
+        if (!TryLump(lumpName, out var lump) &&
+            !(name.StartsWith("DS", StringComparison.Ordinal) && TryLump(name, out lump)))
+            return;
         if (!clips.TryGetValue(lump.Name, out var source))
         {
             if (!DoomPcm.TryRead(wadBytes.AsSpan(lump.Position, lump.Size), out int rate, out var samples)) return;
@@ -189,18 +194,39 @@ internal static class Speaker
         }
         Sound alias = default;
         bool found = false;
-        foreach (var voice in voices)
+        int idle = -1;
+        for (int i = 0; i < voices.Count; i++)
         {
-            if (voice.Name != lump.Name || R.IsSoundPlaying(voice.Alias)) continue;
-            alias = voice.Alias;
+            if (R.IsSoundPlaying(voices[i].Alias)) continue;
+            if (voices[i].Name == lump.Name)
+            {
+                alias = voices[i].Alias;
+                found = true;
+                break;
+            }
+            if (idle < 0) idle = i;
+        }
+        if (!found && idle >= 0)
+        {
+            R.UnloadSoundAlias(voices[idle].Alias);
+            alias = R.LoadSoundAlias(source);
+            voices[idle] = (lump.Name, alias);
             found = true;
-            break;
         }
         if (!found)
         {
-            if (voices.Count >= 24) return;
-            alias = R.LoadSoundAlias(source);
-            voices.Add((lump.Name, alias));
+            if (voices.Count >= 24)
+            {
+                R.StopSound(voices[0].Alias);
+                R.UnloadSoundAlias(voices[0].Alias);
+                alias = R.LoadSoundAlias(source);
+                voices[0] = (lump.Name, alias);
+            }
+            else
+            {
+                alias = R.LoadSoundAlias(source);
+                voices.Add((lump.Name, alias));
+            }
         }
         var to = from - listener;
         float dist = to.Length();

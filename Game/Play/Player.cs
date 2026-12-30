@@ -19,6 +19,10 @@ public sealed class Player
     internal Level? PlayMap { get; private set; }
     public int Health => cast?.Health ?? 100;
     public bool Dead => cast is { Dead: true };
+    public int Ammo => cast?.Ammo ?? 50;
+    internal string WeaponFrame => cast?.WeaponFrame ?? "PISGA0";
+    internal string? FlashFrame => cast?.FlashFrame;
+    internal float WeaponY => cast?.WeaponY ?? 32;
     public int Awake => cast?.Awake ?? 0;
     public int Alive => cast?.Alive ?? 0;
     public bool Music => Speaker.MusicOn;
@@ -73,24 +77,31 @@ public sealed class Player
         if (R.IsKeyPressed(KeyboardKey.Period)) Speaker.StepTrack(1);
         if (R.IsKeyPressed(KeyboardKey.PageUp)) Speaker.NudgeVolume(1);
         if (R.IsKeyPressed(KeyboardKey.PageDown)) Speaker.NudgeVolume(-1);
+        int weapon = 0;
+        for (int key = 1; key <= 9; key++)
+            if (R.IsKeyPressed(KeyboardKey.One + key - 1)) weapon = key;
+        bool allWeapons = false;
+#if DEBUG
+        allWeapons = R.IsKeyPressed(KeyboardKey.Backspace);
+#endif
         Advance(dt, move, Key(KeyboardKey.LeftShift) + Key(KeyboardKey.RightShift) > 0,
             mouseDelta * .0025f + turn * (dt * 1.8f), R.IsKeyPressed(KeyboardKey.Space),
-            R.IsMouseButtonPressed(MouseButton.Left) || R.IsKeyPressed(KeyboardKey.F),
-            R.IsKeyPressed(KeyboardKey.G));
+            R.IsMouseButtonDown(MouseButton.Left) || R.IsKeyDown(KeyboardKey.F),
+            weapon, allWeapons);
         Speaker.Update();
     }
 
     public void Quiet() => Speaker.Stop();
 
     internal void Advance(float dt, Vector2 move, bool run = false, Vector2 look = default, bool use = false,
-        bool fire = false, bool rocket = false)
+        bool fire = false, int weapon = 0, bool allWeapons = false)
     {
         if (space == null) return;
         yaw += look.X;
         pitch = Math.Clamp(pitch - look.Y, -1.52f, 1.52f);
         if (Dead)
         {
-            cast?.Update(Math.Clamp(dt, 0, .25f), position, yaw, feet, false, false, pitch, feet + eye + eyeOffset);
+            cast?.Update(Math.Clamp(dt, 0, .25f), position, yaw, feet, false, 0, pitch, feet + eye + eyeOffset);
             return;
         }
         Vector2 forward = new(MathF.Cos(yaw), MathF.Sin(yaw));
@@ -106,7 +117,7 @@ public sealed class Player
         dt = Math.Clamp(dt, 0, .25f);
         if (dt == 0)
         {
-            cast?.Update(0, position, yaw, feet, fire, rocket, pitch, feet + eye + eyeOffset);
+            cast?.Update(0, position, yaw, feet, fire, weapon, pitch, feet + eye + eyeOffset, allWeapons);
             return;
         }
         int steps = (int)MathF.Ceiling(dt * 120);
@@ -156,7 +167,9 @@ public sealed class Player
             if (MathF.Abs(eyeOffset) < .0001f && MathF.Abs(eyeVelocity) < .005f)
                 eyeOffset = eyeVelocity = 0;
         }
-        cast?.Update(dt, position, yaw, feet, fire, rocket, pitch, feet + eye + eyeOffset);
+        cast?.Update(dt, position, yaw, feet, fire, weapon, pitch, feet + eye + eyeOffset, allWeapons);
+        if (cast?.ConsumeFace() is { } face) yaw = face;
+        if (cast != null) position += cast.ConsumePull();
         space.Blockers([]);
     }
 }

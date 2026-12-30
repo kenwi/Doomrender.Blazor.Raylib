@@ -164,6 +164,9 @@ public sealed record Sprite
     // Wall, floor, or ceiling normal for a rocket blast. Zero keeps a camera-facing sprite.
     [JsonIgnore]
     public Vector3 BlastNormal { get; set; }
+    // Monster drops give less ammo than a weapon placed on the map.
+    [JsonIgnore]
+    public bool Dropped { get; set; }
 }
 
 public sealed class SpawnPoint

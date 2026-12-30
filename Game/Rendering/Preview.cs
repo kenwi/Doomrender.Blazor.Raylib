@@ -185,6 +185,7 @@ public sealed class Preview : IDisposable
             playing ? null : editor.SelectedSprite, playing ? null : editor.LiveSprite, playing ? null : editor.LiveFrame);
         if (playing)
         {
+            scene.DrawWeapon(player.WeaponFrame, player.FlashFrame, player.WeaponY);
             int aimX = R.GetScreenWidth() / 2, aimY = R.GetScreenHeight() / 2;
             R.DrawLine(aimX - 10, aimY, aimX - 3, aimY, Color.RayWhite);
             R.DrawLine(aimX + 3, aimY, aimX + 10, aimY, Color.RayWhite);
@@ -193,9 +194,11 @@ public sealed class Preview : IDisposable
             if (!hud) return;
             R.DrawText($"Health  {player.Health}", 24, 24, 24, player.Dead ? Color.Red : Color.RayWhite);
             R.DrawText($"Awake  {player.Awake}    Alive  {player.Alive}", 24, 54, 20, Color.RayWhite);
+            string ammo = player.Ammo < 0 ? "none" : player.Ammo.ToString();
+            R.DrawText($"Ammo  {ammo}", 24, 80, 20, Color.RayWhite);
             string song = player.Track.Length > 0 ? player.Track : "no song";
-            R.DrawText((player.Music ? "Music on" : "Music off") + "    " + song + "    " + player.MusicLevel + "%", 24, 80, 20, Color.LightGray);
-            R.DrawText("F or click pistol    G rocket    M music    , and . songs    PgUp PgDn volume    H text    Home restart", 24, 108, 18, Color.LightGray);
+            R.DrawText((player.Music ? "Music on" : "Music off") + "    " + song + "    " + player.MusicLevel + "%", 24, 106, 20, Color.LightGray);
+            R.DrawText("Click or F fire    1-7 weapons    M music    , and . songs    PgUp PgDn volume    H text    Home restart", 24, 134, 18, Color.LightGray);
             return;
         }
         int cx = R.GetScreenWidth() / 2, cy = R.GetScreenHeight() / 2;

@@ -35,7 +35,7 @@ public static class WorldChecks
         corner.SoundStops = null;
         var fight = new Encounter(corner, new WalkSpace(corner));
         var origin = new Vector2(1, 1);
-        fight.Update(0.2f, origin, 0, 0, true, false);
+        fight.Update(0.2f, origin, 0, 0, true, 0);
         Check(fight.MoodOf(0) == "Chase", "Gunshot wakes a listening demon");
         Check(fight.MoodOf(1) == "Look", "Ambush imp ignores the gunshot");
         var hall = new Level
@@ -47,9 +47,9 @@ public static class WorldChecks
         Geometry.Validate(hall);
         var chase = new Encounter(hall, new WalkSpace(hall));
         var player = new Vector2(1, 2);
-        chase.Update(0.1f, player, 0, 0, true, false);
+        chase.Update(0.1f, player, 0, 0, true, 0);
         var before = hall.Sprites[0].Position;
-        for (int i = 0; i < 4; i++) chase.Update(0.1f, player, 0, 0, false, false);
+        for (int i = 0; i < 4; i++) chase.Update(0.1f, player, 0, 0, false, 0);
         Check(Vector2.Distance(hall.Sprites[0].Position, player) < Vector2.Distance(before, player) - 0.2f,
             "Woken demon walks toward the player");
 
@@ -79,15 +79,15 @@ public static class WorldChecks
         Geometry.Validate(yard);
         var idle = new Encounter(yard, new WalkSpace(yard));
         var behind = new Vector2(2, 3);
-        idle.Update(0.4f, behind, 0, 0, false, false);
+        idle.Update(0.4f, behind, 0, 0, false, 0);
         Check(idle.MoodOf(0) == "Look", "A zombieman facing away stays idle beyond 64 units");
-        idle.Update(0.1f, behind, MathF.PI, 0, true, false);
+        idle.Update(0.1f, behind, MathF.PI, 0, true, 0);
         Check(idle.MoodOf(0) == "Chase", "A gunshot wakes a zombieman who is facing away");
 
         yard.Sprites[0].Angle = MathF.PI;
         yard.Sprites[0].Position = new(8, 3);
         var stare = new Encounter(yard, new WalkSpace(yard));
-        stare.Update(0.3f, behind, 0, 0, false, false);
+        stare.Update(0.3f, behind, 0, 0, false, 0);
         Check(stare.MoodOf(0) == "Chase", "A zombieman wakes inside his forward view");
 
         var point = new Level
@@ -99,12 +99,12 @@ public static class WorldChecks
         Geometry.Validate(point);
         var aim = new Encounter(point, new WalkSpace(point));
         var close = new Vector2(2, 3);
-        aim.Update(0.25f, close, 0, 0, false, false);
+        aim.Update(0.25f, close, 0, 0, false, 0);
         Check(aim.MoodOf(0) == "Chase", "Reaction time holds the first shot");
         bool shot = false;
         for (int i = 0; i < 30 && !shot; i++)
         {
-            aim.Update(0.1f, close, 0, 0, false, false);
+            aim.Update(0.1f, close, 0, 0, false, 0);
             shot = aim.MoodOf(0) == "Attack";
         }
         Check(shot, "A zombieman fires after the reaction delay");
@@ -117,7 +117,7 @@ public static class WorldChecks
         };
         Geometry.Validate(claw);
         var imp = new Encounter(claw, new WalkSpace(claw));
-        for (int i = 0; i < 12; i++) imp.Update(0.1f, close, 0, 1.6f, false, false);
+        for (int i = 0; i < 12; i++) imp.Update(0.1f, close, 0, 1.6f, false, 0);
         Check(imp.Health < 100 && claw.Sprites.All(s => s.Family != "BAL1"),
             "An imp in melee range claws instead of throwing a fireball");
 
